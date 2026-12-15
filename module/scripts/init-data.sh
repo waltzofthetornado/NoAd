@@ -14,22 +14,20 @@ mkdir -p "$DATA/bin" "$DATA/state" "$DATA/run" "$DATA/log" "$DATA/certs" "$DATA/
 chmod 0700 "$DATA" "$DATA/state" "$DATA/run" "$DATA/log" "$DATA/certs" "$DATA/scripts" 2>/dev/null
 
 # --- architecture / backend binary -----------------------------------------
-ABI="$(getprop ro.product.cpu.abi 2>/dev/null)"
-[ -n "$ABI" ] || {
-  case "${ARCH:-}" in
-    arm64|aarch64) ABI=arm64-v8a ;;
-    arm|armv7) ABI=armeabi-v7a ;;
-    x86_64) ABI=x86_64 ;;
-  esac
-}
-[ -n "$ABI" ] || ABI="$(uname -m 2>/dev/null)"
-case "$ABI" in
-  aarch64) ABI=arm64-v8a ;;
-  armv7l|armv8l) ABI=armeabi-v7a ;;
-esac
-SRC="$MODDIR/bin/$ABI/noad"
-if [ ! -x "$SRC" ]; then
-  echo "init-data: unsupported ABI '$ABI' (missing $SRC)" >&2
+# KernelSU installs module files as 0644; never gate on -x before chmod.
+. "$MODDIR/scripts/abi.sh"
+
+SRC=""
+if noad_select_abi "$MODDIR"; then
+  ABI="$NOAD_ABI"
+  SRC="$MODDIR/bin/$ABI/noad"
+  chmod 0755 "$SRC" 2>/dev/null
+else
+  ABI="${NOAD_DETECTED_ABI:-unknown}"
+fi
+
+if [ -z "$SRC" ] || [ ! -s "$SRC" ]; then
+  echo "init-data: unsupported ABI '$ABI' (missing $MODDIR/bin/$ABI/noad)" >&2
   # If an older backend is already present, keep it so the system keeps working.
   [ -x "$DATA/bin/noad" ] || exit 1
 else
@@ -40,7 +38,7 @@ else
 fi
 
 # Runtime helper scripts.
-for f in mounts.sh init-data.sh noad-ctl.sh; do
+for f in mounts.sh init-data.sh noad-ctl.sh abi.sh; do
   if [ -f "$MODDIR/scripts/$f" ]; then
     cp -f "$MODDIR/scripts/$f" "$DATA/scripts/$f" 2>/dev/null
     chmod 0700 "$DATA/scripts/$f" 2>/dev/null

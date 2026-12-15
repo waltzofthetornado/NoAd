@@ -2,9 +2,9 @@
 
 ![NoAd 应用图标](docs/icon.png)
 
-**NoAd** 是一个 Magisk 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS 域名/解密过滤**，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入并重启后，系统会自动出现一个名为 **NoAd** 的 iOS 风格设置应用，无需单独安装。
+**NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS 域名/解密过滤**，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入并重启后，系统会自动出现一个名为 **NoAd** 的 iOS 风格设置应用，无需单独安装。
 
-> 版本 1.0.0 · Android 8.0+ (API 26) · Magisk · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.0.1 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -28,19 +28,21 @@
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.0.0.zip`（本仓库 `dist/` 目录，或自行执行构建脚本生成）。
-2. 在 **Magisk App → 模块 → 从本地安装**，选择该 zip。
+1. 下载发布包 `NoAd-v1.0.1.zip`（本仓库 `dist/` 目录，或自行执行构建脚本生成）。
+2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
 3. 安装完成后 **重启设备**。
-4. 桌面上会自动出现 **NoAd** 图标；第一次打开需要在 Magisk 弹窗中授予 Root 权限。
+4. 桌面上会自动出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
 5. 打开后查看顶部状态卡片，确认“保护已开启”。如果 DNS/HTTPS 的自检因开机时网络尚未就绪而暂未通过，等网络连接后数秒到 30 秒会自动恢复；也可点击右上角刷新。
 
 > 模块不修改真实 `/system` 分区；移除模块并重启即可恢复原状。
+>
+> KernelSU 解压模块文件时会统一使用 `0644` 权限，v1.0.1 的安装脚本会先设置后端执行权限再检查。若要让模块内的 `system/priv-app/NoAd/NoAd.apk` 出现在桌面，还需要安装提供 system 挂载的 metamodule（如 meta-overlayfs）；否则内置设置 App 可能不会出现。
 
 ### 更新与卸载
 
-- **更新**：在 Magisk 中直接刷入新版本 zip，重启即可。`/data/adb/noad/` 下的配置、规则、缓存清理记录、CA 证书、日志会保留；新版本的内置基础规则会在升级时合并（`custom-hosts.txt` 等用户规则不会被覆盖）。
-- **卸载**：在 Magisk 中移除 NoAd 模块并重启。`uninstall.sh` 会停止守护进程、撤销防火墙链、卸载 hosts/CA 挂载并删除 `/data/adb/noad`（其中包含 CA 私钥）。系统应用与系统级 CA 会在重启后消失。
-- 如果只想临时停用，关闭 App 顶部的总开关，或在 Magisk 中禁用模块后重启；禁用模块不会删除数据。
+- **更新**：在 Magisk / KernelSU 中直接刷入新版本 zip，重启即可。`/data/adb/noad/` 下的配置、规则、缓存清理记录、CA 证书、日志会保留；新版本的内置基础规则会在升级时合并（`custom-hosts.txt` 等用户规则不会被覆盖）。
+- **卸载**：在 Magisk / KernelSU 中移除 NoAd 模块并重启。`uninstall.sh` 会停止守护进程、撤销防火墙链、卸载 hosts/CA 挂载并删除 `/data/adb/noad`（其中包含 CA 私钥）。系统应用与系统级 CA 会在重启后消失。
+- 如果只想临时停用，关闭 App 顶部的总开关，或在 Magisk / KernelSU 中禁用模块后重启；禁用模块不会删除数据。
 
 ---
 
@@ -277,7 +279,7 @@ tools/rebuild_base_hosts.sh
 - 签名密钥在 `app/keystore/noad-release.jks`，密码在 `tools/keystore.properties`。这是本项目本地发布密钥（用于保证同包名后续版本签名一致），**不是** Google Play 密钥；若要公开分发请替换为你自己的密钥并妥善保管。
 - 本项目的构建环境是 ARM64 Linux 容器，官方 Android build-tools 只有 x86_64 二进制；因此这里通过 `qemu-x86_64-static` 包装器运行 `aapt2` 和 `zipalign`，并用环境变量把它们传给 `build_apk.sh`。普通 x86_64 主机直接用 SDK 的 build-tools 即可，无需包装器。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `100` / `1.0.0`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.0`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `101` / `1.0.1`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.1`。
 
 ### 目录结构
 
@@ -289,9 +291,9 @@ tools/rebuild_base_hosts.sh
 │   ├── AndroidManifest.xml
 │   └── keystore/         本地签名密钥
 ├── backend/              Go 后端（hosts/DNS/HTTPS/防火墙/清理/守护进程）
-├── module/               Magisk 模块源文件（最终会打成 ZIP）
+├── module/               Magisk / KernelSU 模块源文件（最终会打成 ZIP）
 │   ├── config/           默认配置、规则源、基础 hosts、URL/绕过规则
-│   ├── scripts/          init-data.sh、mounts.sh、noad-ctl.sh
+│   ├── scripts/          init-data.sh、mounts.sh、noad-ctl.sh、abi.sh
 │   ├── bin/<abi>/noad    交叉编译后端
 │   └── system/priv-app/NoAd/NoAd.apk
 ├── assets/               原始图标与规则源快照（用于重新生成）
@@ -299,7 +301,7 @@ tools/rebuild_base_hosts.sh
 ├── licenses/             规则源许可证
 ├── tools/                构建/资源/基础表重建脚本
 ├── dist/                 构建产物（ZIP / APK）
-├── module.prop 等        Magisk 模块入口与生命周期脚本
+├── module.prop 等        Magisk / KernelSU 模块入口与生命周期脚本
 ├── README.md
 └── LICENSE
 ```
@@ -312,13 +314,13 @@ tools/rebuild_base_hosts.sh
 - 真实规则源下载测试（`NOAD_NET_TEST=1`）覆盖了 AdAway 拉取与合并；生产默认源中的 1Hosts jsDelivr/GitHub 镜像逻辑与其一致。
 - APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。
 - 模块 ZIP 已通过 `unzip -t` 完整性检查。
-- **尚未完成**：由于交付环境没有 Magisk root 运行时，未在本机或真机上执行“刷入 ZIP → 重启 → 系统 CA 信任 → 桌面 App 启动”的端到端验证。Android 14+ 的 APEX 证书挂载、zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 Magisk 的模块禁用/卸载能力。
+- **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 重启 → 系统 CA 信任 → 桌面 App 启动”的端到端验证。Android 14+ 的 APEX 证书挂载、zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
 
 ---
 
 ## 已知限制
 
-- 仅支持 **Magisk**（标准 `/data/adb/modules` 生命周期脚本）；未在 KernelSU/APatch 上测试。若使用它们，可能需要在对应 root 管理器中调整挂载/服务机制。
+- 安装脚本已针对 **KernelSU** 的 `0644` 解压流程调整，同时保留 **Magisk** 支持；KernelSU 下要让 `system/priv-app` 中的内置 App 出现，需要安装 metamodule（例如 meta-overlayfs）。尚未在 KernelSU/APatch 的多种设备上完成运行期端到端验证。
 - DNS 过滤只处理端口 53：Private DNS（DoT 853）、应用内 DoH、VPN、非标准 DNS 端口可绕过它。HTTPS SNI 过滤仍能对 TCP 443 连接做域名拦截，但 DoH 解析本身不会被端口 53 规则捕获。
 - 解密模式不支持下游 HTTP/2、ECH、mTLS 以及内置固定证书的应用。默认的 `sni` 模式无此问题（只做域名级 SNI 过滤）。
 - 清理功能依赖目录/文件名的启发式匹配，可能漏掉用随机名/首字母缩写且不在特征表里的 SDK 缓存，也可能删除名为 `ads` 的普通缓存目录（仅限 `cache` 内）。可通过 `cleanup-skip.txt` 排除整包。不清理 `files/`、`databases/`、`shared_prefs/`。
@@ -327,6 +329,13 @@ tools/rebuild_base_hosts.sh
 - 204,528 条基础规则会在守护进程中解析为内存结构（约几十 MB 量级），极低内存设备可能在加载时被系统回收；此时服务循环会重启后端，必要时可精简 `hosts.base` 或改用更小的规则源。
 - 页面布局为固定竖屏；横屏/折叠屏大屏未专门适配。
 - 本机 CA 被系统信任时，所有应用都会信任它；启用模块即表示你接受这一安全权衡。
+
+---
+
+## 更新日志
+
+- **v1.0.1**（2026-12-15）：修复 KernelSU 安装时因模块文件被设为 `0644` 导致安装脚本误报“没有可用的 NoAd 后端”并中止的问题；统一 ABI 识别与映射，新增 `module/scripts/abi.sh`；重新构建 APK 与三架构后端；补充 KernelSU 安装说明。
+- **v1.0.0**：首个发布版本。
 
 ---
 
