@@ -59,6 +59,7 @@ final class NoadModule {
         }
         RootShell.runAsync(cmd.toString(), timeoutSeconds, (output, exitCode, error) -> {
             if (error != null) {
+                AppLog.w("ctl", subcommand + " 执行失败: " + error);
                 callback.onJson(null, error);
                 return;
             }
@@ -72,12 +73,19 @@ final class NoadModule {
                 } else {
                     msg = output.trim();
                 }
+                AppLog.w("ctl", subcommand + " 无有效响应: " + msg);
                 callback.onJson(null, msg);
                 return;
             }
             try {
-                callback.onJson(new JSONObject(jsonText), null);
+                JSONObject json = new JSONObject(jsonText);
+                if (!json.optBoolean("ok", true)) {
+                    String reason = json.optString("error", "操作失败");
+                    AppLog.w("ctl", subcommand + " 返回失败: " + reason);
+                }
+                callback.onJson(json, null);
             } catch (Exception e) {
+                AppLog.w("ctl", subcommand + " 返回无法解析的数据: " + e.getMessage());
                 callback.onJson(null, "NoAd 返回了无法解析的数据：" + e.getMessage());
             }
         });
@@ -115,6 +123,14 @@ final class NoadModule {
         runCtl("export-ca", null, 90, callback);
     }
 
+    static void fetchLog(String file, JsonCallback callback) {
+        if (file == null || !file.matches("[0-9A-Za-z._-]+")) {
+            callback.onJson(null, "无效的日志文件");
+            return;
+        }
+        runCtl("logs-get", new String[]{file}, 40, callback);
+    }
+
     static void fetchRules(JsonCallback callback) {
         runCtl("rules-get", null, 120, callback);
     }
@@ -146,6 +162,10 @@ final class NoadModule {
 
     static void fetchSubscriptions(JsonCallback callback) {
         runCtl("subscriptions-get", null, 60, callback);
+    }
+
+    static void fetchLogsList(JsonCallback callback) {
+        runCtl("logs-list", null, 40, callback);
     }
 
     static void saveSubscriptions(Context context, JSONArray subscriptions, JsonCallback callback) {

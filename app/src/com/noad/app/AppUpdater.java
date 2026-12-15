@@ -24,9 +24,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Checks GitHub Releases without using the GitHub API and installs the latest
- * complete module zip through KernelSU (ksud) or Magisk. The repository must be
- * public so that release pages and assets can be read anonymously.
+ * Checks publicly hosted GitHub Releases without using the GitHub API. The
+ * latest complete module zip can be downloaded, verified and copied to
+ * Download/NoAd for manual installation in Magisk or KernelSU. No component in
+ * the app installs a downloaded module update automatically.
  */
 final class AppUpdater {
     private static final String RELEASE_ROOT = "https://github.com/waltzofthetornado/NoAd";
@@ -62,14 +63,15 @@ final class AppUpdater {
         void onResult(File file, String error);
     }
 
-    interface InstallCallback {
-        void onResult(String output, String error);
+    interface SaveCallback {
+        void onResult(String path, String error);
     }
 
     private AppUpdater() {}
 
     static void checkLatest(final ReleaseCallback callback) {
         EXECUTOR.execute(() -> {
+            AppLog.i("update", "开始检查 GitHub Releases");
             Release release = null;
             String error = null;
             String manifestError = null;
@@ -105,6 +107,11 @@ final class AppUpdater {
                 } catch (Exception e) {
                     error = "检查更新失败：" + message(e);
                 }
+            }
+            if (release != null) {
+                AppLog.i("update", "发现版本 " + release.tagName + " (" + release.assetName + ")");
+            } else {
+                AppLog.w("update", "检查更新失败: " + (error == null ? "未知错误" : error));
             }
             final Release fRelease = release;
             final String fError = error;
@@ -245,6 +252,7 @@ final class AppUpdater {
     static void download(final Context context, final Release release, final FileCallback callback) {
         final Context app = context.getApplicationContext();
         EXECUTOR.execute(() -> {
+            AppLog.i("update", "开始下载更新包 " + release.tagName + " (" + release.assetName + ")");
             File result = null;
             String error = null;
             File temp = null;
@@ -295,6 +303,11 @@ final class AppUpdater {
                 if (conn != null) conn.disconnect();
                 if (temp != null) temp.delete();
             }
+            if (result != null) {
+                AppLog.i("update", "更新包下载并校验成功: " + result.length() + " 字节");
+            } else {
+                AppLog.w("update", "更新包下载失败: " + (error == null ? "未知错误" : error));
+            }
             final File fFile = result;
             final String fError = error;
             MAIN.post(() -> callback.onResult(fFile, fError));
@@ -342,48 +355,44 @@ final class AppUpdater {
         }
     }
 
-    static void installModule(final Context context, final File zip,
-                              final InstallCallback callback) {
+    /**
+     * Copies a verified update zip out of the app cache into the shared
+     * Download folder so the user can flash it manually. No installation
+     * command is executed here.
+     */
+    static void saveToDownload(final Release release, final File zip, final SaveCallback callback) {
         if (zip == null || !zip.isFile()) {
             callback.onResult("", "更新包不存在");
             return;
         }
-        String command = "SRC=" + shellQuote(zip.getAbsolutePath()) + "\n"
-                + "DST=/data/local/tmp/noad-update.zip\n"
-                + "cp \"$SRC\" \"$DST\" || { echo '无法复制更新包到 /data/local/tmp'; exit 2; }\n"
-                + "chmod 0600 \"$DST\" 2>/dev/null\n"
-                + "KS=\"\"\n"
-                + "if [ -x /data/adb/ksud ]; then KS=/data/adb/ksud; "
-                + "elif [ -x /data/adb/ksu/bin/ksud ]; then KS=/data/adb/ksu/bin/ksud; "
-                + "elif command -v ksud >/dev/null 2>&1; then KS=\"$(command -v ksud)\"; fi\n"
-                + "if [ -n \"$KS\" ]; then\n"
-                + "  \"$KS\" module install \"$DST\"\n"
-                + "  RC=$?\n"
-                + "elif command -v magisk >/dev/null 2>&1; then\n"
-                + "  magisk --install-module \"$DST\"\n"
-                + "  RC=$?\n"
-                + "elif [ -x /data/adb/magisk/magisk ]; then\n"
-                + "  /data/adb/magisk/magisk --install-module \"$DST\"\n"
-                + "  RC=$?\n"
-                + "else\n"
-                + "  echo '未找到 KernelSU（ksud）或 Magisk（magisk）安装管理器。'\n"
-                + "  RC=127\n"
-                + "fi\n"
-                + "rm -f \"$DST\"\n"
-                + "exit $RC\n";
-        RootShell.runAsync(command, 240, (output, exitCode, error) -> {
+        String tag = release == null || release.tagName == null ? "" : release.tagName.trim();
+        tag = tag.replaceAll("[^0-9A-Za-z._-]", "_");
+        if (tag.isEmpty()) tag = "update";
+        final String dest = "/sdcard/Download/NoAd/NoAd-" + tag + ".zip";
+        final String command = "SRC=" + shellQuote(zip.getAbsolutePath()) + "\n"
+                + "DST=" + shellQuote(dest) + "\n"
+                + "mkdir -p /sdcard/Download/NoAd || { echo '无法创建 /sdcard/Download/NoAd 目录'; exit 2; }\n"
+                + "cp \"$SRC\" \"$DST\" || { echo '无法将更新包写入 Download/NoAd'; exit 3; }\n"
+                + "chmod 0644 \"$DST\" 2>/dev/null || true\n"
+                + "if command -v restorecon >/dev/null 2>&1; then restorecon \"$DST\" >/dev/null 2>&1 || true; fi\n"
+                + "echo \"$DST\"\n";
+        AppLog.i("update", "保存更新包到 " + dest);
+        RootShell.runAsync(command, 90, (output, exitCode, error) -> {
             if (error != null) {
-                callback.onResult(output, error);
+                AppLog.w("update", "保存更新包失败: " + error);
+                callback.onResult("", error);
             } else if (exitCode != 0) {
                 String message = output == null ? "" : output.trim();
                 if (message.isEmpty()) {
-                    message = "安装管理器返回错误（退出码 " + exitCode + "）";
+                    message = "保存更新包失败（退出码 " + exitCode + "）";
                 } else {
-                    message = message + "\n（退出码 " + exitCode + "）";
+                    message = message + "（退出码 " + exitCode + "）";
                 }
-                callback.onResult(output, message);
+                AppLog.w("update", "保存更新包失败: " + message);
+                callback.onResult("", message);
             } else {
-                callback.onResult(output, null);
+                AppLog.i("update", "更新包已保存: " + dest);
+                callback.onResult(dest, null);
             }
         });
     }

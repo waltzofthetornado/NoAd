@@ -87,6 +87,13 @@ case "$1" in
     [ "$rc" -eq 0 ] && notify_daemon
     exit "$rc"
     ;;
+  logs-list)
+    exec "$BIN" logs list
+    ;;
+  logs-get)
+    [ "$#" -eq 2 ] || fail "usage: logs-get FILE"
+    exec "$BIN" logs tail --file "$2" --lines 300
+    ;;
   ca-info)
     exec "$BIN" ca info
     ;;

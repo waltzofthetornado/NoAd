@@ -74,6 +74,7 @@ func BuildHosts(dataDir string, fetch bool) (HostsBuildResult, error) {
 	if err != nil {
 		result.OK = false
 		result.Error = err.Error()
+		appendLog(dataDir, "hosts.log", "hosts build failed: %v", err)
 	}
 	return result, err
 }
@@ -174,8 +175,12 @@ func buildHostsLocked(dataDir string, fetch bool) (HostsBuildResult, error) {
 	}
 	body := renderHostsFile(domains)
 	active := dataFile(dataDir, hostsFileName)
-	if err := atomicWrite(active, body, 0644); err != nil {
+	inPlace, err := replaceFilePreservingInode(active, body, 0644, atomicWrite)
+	if err != nil {
 		return result, fmt.Errorf("写入 hosts 失败: %w", err)
+	}
+	if inPlace {
+		appendLog(dataDir, "hosts.log", "hosts 文件正被 bind mount 使用，已原地更新 (%d 个域名)", len(domains))
 	}
 	_ = os.Chown(active, 0, 0)
 	setSELinuxLabel(active, "u:object_r:system_file:s0")

@@ -232,7 +232,7 @@ final class IosDialog {
         info.setPadding(Ui.dp(a, 20), Ui.dp(a, 14), Ui.dp(a, 20), Ui.dp(a, 8));
         info.addView(infoRow(a, "当前版本", currentVersion));
         info.addView(infoRow(a, "最新版本", latestVersion));
-        info.addView(infoRow(a, "安装包", installer));
+        info.addView(infoRow(a, "更新包", installer));
         panel.addView(info);
 
         panel.addView(hLine(a));
@@ -260,6 +260,13 @@ final class IosDialog {
         notesArea.addView(scroll);
         panel.addView(notesArea);
 
+        TextView manualHint = Ui.text(a,
+                "下载后会保存到 Download/NoAd，请在 Magisk / KernelSU 中手动刷入；应用不会自动安装。",
+                12f, R.color.secondary, Ui.regular(a));
+        manualHint.setLineSpacing(Ui.dp(a, 1.5f), 1f);
+        manualHint.setPadding(Ui.dp(a, 20), Ui.dp(a, 2), Ui.dp(a, 20), Ui.dp(a, 12));
+        panel.addView(manualHint);
+
         panel.addView(hLine(a));
 
         LinearLayout buttons = new LinearLayout(a);
@@ -268,7 +275,7 @@ final class IosDialog {
         later.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.dp(a, 50), 1f));
         buttons.addView(later);
         buttons.addView(vLine(a));
-        TextView download = button(a, "下载", false, true, v -> {
+        TextView download = button(a, "下载更新包", false, true, v -> {
             dialog.dismiss();
             if (onDownload != null) onDownload.run();
         });

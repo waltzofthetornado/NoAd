@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	Version          = "1.0.7"
+	Version          = "1.0.8"
 	DefaultDataDir   = "/data/adb/noad"
 	DefaultModuleDir = "/data/adb/modules/noad"
 
@@ -117,6 +117,54 @@ func atomicWrite(path string, data []byte, perm os.FileMode) error {
 	_ = os.Chown(tmp, 0, 0)
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// replaceFilePreservingInode replaces path with data. It first tries an atomic
+// rename. Linux returns EBUSY when the target is the source of an active bind
+// mount (the module bind-mounts hosts onto /system/etc/hosts), so on EBUSY it
+// rewrites the existing inode in place. The mounted path then observes the new
+// content without requiring an unmount/remount.
+//
+// atomic is injected for tests; production passes atomicWrite.
+func replaceFilePreservingInode(path string, data []byte, perm os.FileMode,
+	atomic func(string, []byte, os.FileMode) error) (bool, error) {
+	err := atomic(path, data, perm)
+	if err == nil {
+		return false, nil
+	}
+	renameErr := err
+	if !errors.Is(renameErr, syscall.EBUSY) {
+		return false, renameErr
+	}
+	if err := writeFileInPlace(path, data, perm); err != nil {
+		return true, fmt.Errorf("原子替换被挂载占用（%v），原地写入也失败: %w", renameErr, err)
+	}
+	return true, nil
+}
+
+func writeFileInPlace(path string, data []byte, perm os.FileMode) (err error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, perm)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := f.Close(); err == nil && closeErr != nil {
+			err = closeErr
+		}
+	}()
+	if err := f.Truncate(0); err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		return err
+	}
+	if err := f.Chmod(perm); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
 		return err
 	}
 	return nil

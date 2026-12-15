@@ -30,6 +30,8 @@ func main() {
 		code = cmdAppExclude(args)
 	case "clean":
 		code = cmdClean(args)
+	case "logs":
+		code = cmdLogs(args)
 	case "ca":
 		code = cmdCA(args)
 	case "firewall":
@@ -59,6 +61,7 @@ Usage:
   noad subscriptions get | subscriptions set FILE
   noad app-exclude get | app-exclude set FILE
   noad clean [--dry-run] [--human]
+  noad logs list | logs tail --file NAME [--lines N]
   noad ca init | ca info | ca export --dest PATH
   noad firewall cleanup
 Environment:

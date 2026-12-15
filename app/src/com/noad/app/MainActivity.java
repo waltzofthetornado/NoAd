@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Ui.applySystemBars(this);
+        AppLog.i("ui", "MainActivity 已创建");
         buildRoot();
         reloadStatus(false);
     }
@@ -114,14 +115,18 @@ public class MainActivity extends Activity {
             if (json != null) {
                 status = StatusModel.parse(json);
                 loadError = null;
+                AppLog.i("status", "状态刷新成功：module=" + status.moduleVersion
+                        + " daemon=" + status.daemonRunning + " enabled=" + status.config.enabled);
                 render();
                 return;
             }
             if (status == null) {
                 loadError = error == null ? "未知错误" : error;
+                AppLog.w("status", "读取状态失败：" + loadError);
                 render();
                 return;
             }
+            AppLog.w("status", "刷新状态失败：" + (error == null ? "未知错误" : error));
             render();
             IosDialog.showAlert(this, "刷新状态失败", error == null ? "未知错误" : error, "好", null);
         });
@@ -573,6 +578,13 @@ public class MainActivity extends Activity {
         addRow(card, Ui.row(this, R.drawable.ic_clean, R.color.teal, "立即清理广告缓存",
                 "扫描应用缓存中的广告 SDK 目录", null, true, maintain, v -> cleanNow()), false);
 
+        addRow(card, Ui.row(this, R.drawable.ic_log, R.color.tertiary, "运行日志",
+                "查看后台、规则更新、挂载、安装与应用日志", null, true, maintain,
+                v -> {
+                    if (!canMaintain()) return;
+                    startActivity(new Intent(MainActivity.this, LogsActivity.class));
+                }), false);
+
         addRow(card, Ui.row(this, R.drawable.ic_download, R.color.indigo, "导出 CA 证书",
                 "保存到 Download/NoAd-CA.crt", null, true, maintain, v -> exportCA()), false);
 
@@ -619,7 +631,7 @@ public class MainActivity extends Activity {
         addRow(card, Ui.row(this, R.drawable.ic_info, R.color.blue, "NoAd" + version,
                 "Magisk 模块 · Hosts / DNS / TLS 过滤 · 广告缓存清理", null, false, true, null), true);
         addRow(card, Ui.row(this, R.drawable.ic_download, R.color.blue, "检查更新",
-                "从 GitHub Releases 获取最新模块", null, true, canMaintain(),
+                "从 GitHub Releases 下载更新包，随后手动刷入", null, true, canMaintain(),
                 v -> checkForUpdates()), false);
         content.addView(card);
     }
@@ -659,17 +671,20 @@ public class MainActivity extends Activity {
         if (!canModify()) return;
         actionBusy = true;
         applyConfigToModel(key, value);
+        AppLog.i("config", "请求设置 " + key + "=" + value);
         render();
         NoadModule.setConfig(key, value, (json, error) -> {
             if (isFinishing() || isDestroyed()) return;
             boolean ok = error == null && json != null && json.optBoolean("ok", false);
             if (ok) {
+                AppLog.i("config", "设置成功 " + key + "=" + value);
                 handler.postDelayed(() -> reloadStatus(true), 850);
                 return;
             }
             actionBusy = false;
             String msg = error != null ? error
                     : (json != null ? json.optString("error", "设置失败") : "设置失败");
+            AppLog.w("config", "设置失败 " + key + "=" + value + ": " + msg);
             render();
             IosDialog.showAlert(this, "设置失败", msg, "好", () -> {
                 if (!isFinishing()) reloadStatus(false);
@@ -733,6 +748,7 @@ public class MainActivity extends Activity {
 
     private void updateHosts() {
         if (!canMaintain()) return;
+        AppLog.i("hosts", "开始更新 Hosts 规则");
         beginLongAction("正在下载并合并规则…");
         NoadModule.updateHosts((json, error) -> {
             if (isFinishing() || isDestroyed()) return;
@@ -742,11 +758,13 @@ public class MainActivity extends Activity {
             if (error != null || json == null || !json.optBoolean("ok", false)) {
                 title = "规则更新失败";
                 msg = error != null ? error : jsonError(json, "未知错误");
+                AppLog.w("hosts", "更新失败：" + msg);
             } else {
                 title = "规则更新完成";
                 int domains = json.optInt("domains", 0);
                 int failed = json.optInt("sources_failed", 0);
                 msg = "共 " + number(domains) + " 个域名。";
+                AppLog.i("hosts", "更新完成：" + domains + " 个域名，失败源 " + failed);
                 if (failed > 0) {
                     JSONArray failures = json.optJSONArray("failed_sources");
                     msg += "\n有 " + failed + " 个规则源暂时不可用，已保留缓存中的旧规则。";
@@ -763,6 +781,7 @@ public class MainActivity extends Activity {
 
     private void cleanNow() {
         if (!canMaintain()) return;
+        AppLog.i("clean", "开始清理广告缓存");
         beginLongAction("正在扫描广告 SDK 缓存…");
         NoadModule.cleanNow((json, error) -> {
             if (isFinishing() || isDestroyed()) return;
@@ -772,10 +791,12 @@ public class MainActivity extends Activity {
             if (error != null || json == null || !json.optBoolean("ok", false)) {
                 title = "清理失败";
                 msg = error != null ? error : jsonError(json, "未知错误");
+                AppLog.w("clean", "清理失败：" + msg);
             } else {
                 title = "广告缓存清理完成";
                 msg = json.optString("human", "清理完成。");
                 int packages = json.optInt("packages_touched", 0);
+                AppLog.i("clean", "清理完成：" + msg + "，涉及应用 " + packages);
                 if (packages > 0) msg += "\n涉及 " + packages + " 个应用。";
             }
             IosDialog.showAlert(this, title, msg, "好", () -> {
@@ -786,6 +807,7 @@ public class MainActivity extends Activity {
 
     private void exportCA() {
         if (!canMaintain()) return;
+        AppLog.i("ca", "开始导出 CA 证书");
         beginLongAction("正在导出 CA 证书…");
         NoadModule.exportCA((json, error) -> {
             if (isFinishing() || isDestroyed()) return;
@@ -795,8 +817,10 @@ public class MainActivity extends Activity {
             if (error != null || json == null || !json.optBoolean("ok", false)) {
                 title = "导出失败";
                 msg = error != null ? error : jsonError(json, "未知错误");
+                AppLog.w("ca", "导出失败：" + msg);
             } else {
                 title = "CA 证书已导出";
+                AppLog.i("ca", "CA 证书已导出");
                 msg = "已保存到：\n" + json.optString("path", "/sdcard/Download/NoAd-CA.crt")
                         + "\n\n请妥善保管此文件。任何安装并信任它的设备都应视为可被解密 HTTPS。";
             }
@@ -806,17 +830,20 @@ public class MainActivity extends Activity {
 
     private void checkForUpdates() {
         if (!canMaintain()) return;
+        AppLog.i("update", "用户请求检查更新");
         beginLongAction("正在检查更新…");
         AppUpdater.checkLatest((release, error) -> {
             if (isFinishing() || isDestroyed()) return;
             endLongAction();
             if (error != null || release == null) {
+                AppLog.w("update", "检查更新失败：" + (error == null ? "未知错误" : error));
                 IosDialog.showAlert(this, "检查更新失败",
                         error == null ? "未知错误" : error, "好", null);
                 return;
             }
             String current = status.moduleVersion == null ? "" : status.moduleVersion;
             if (!AppUpdater.isNewer(release.tagName, current)) {
+                AppLog.i("update", "已是最新版本：" + current + " / " + release.tagName);
                 IosDialog.showAlert(this, "已是最新版本",
                         "当前版本：" + (current.isEmpty() ? "未知" : current)
                                 + (release.tagName.isEmpty() ? "" : "\n最新版本：" + release.tagName),
@@ -839,32 +866,37 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void downloadUpdate(AppUpdater.Release release) {
+    private void downloadUpdate(final AppUpdater.Release release) {
         if (!canMaintain()) return;
-        beginLongAction("正在下载更新…");
+        AppLog.i("update", "开始下载更新包 " + release.tagName);
+        beginLongAction("正在下载更新包…");
         AppUpdater.download(this, release, (file, error) -> {
             if (isFinishing() || isDestroyed()) return;
             endLongAction();
             if (error != null || file == null) {
-                IosDialog.showAlert(this, "下载更新失败",
-                        error == null ? "未知错误" : error, "好", null);
+                String message = error == null ? "未知错误" : error;
+                AppLog.w("update", "下载更新包失败：" + message);
+                IosDialog.showAlert(this, "下载更新包失败", message, "好", null);
                 return;
             }
-            beginLongAction("正在安装模块更新…");
-            AppUpdater.installModule(this, file, (output, installError) -> {
+            beginLongAction("正在保存到 Download/NoAd…");
+            AppUpdater.saveToDownload(release, file, (savedPath, saveError) -> {
                 if (isFinishing() || isDestroyed()) return;
                 endLongAction();
-                if (installError != null) {
-                    String detail = installError;
-                    if (output != null && !output.trim().isEmpty()) {
-                        detail += "\n\n" + shorten(output.trim(), 500);
+                file.delete();
+                if (saveError != null) {
+                    AppLog.w("update", "保存更新包失败：" + saveError);
+                    String detail = saveError;
+                    if (release.htmlUrl != null && !release.htmlUrl.isEmpty()) {
+                        detail += "\n\n也可以从发布页手动下载：\n" + release.htmlUrl;
                     }
-                    IosDialog.showAlert(this, "安装更新失败", detail, "好", null);
+                    IosDialog.showAlert(this, "保存更新包失败", detail, "好", null);
                     return;
                 }
-                file.delete();
-                IosDialog.showAlert(this, "安装完成",
-                        "NoAd " + release.tagName + " 已安装。\n请重启设备以完成更新。",
+                AppLog.i("update", "更新包已下载到 " + savedPath);
+                IosDialog.showAlert(this, "更新包已下载",
+                        "已保存到：\n" + savedPath
+                                + "\n\n请在 Magisk / KernelSU 中手动刷入该 ZIP，然后重启设备。",
                         "好", null);
             });
         });
