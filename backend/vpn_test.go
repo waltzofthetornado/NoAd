@@ -1,0 +1,139 @@
+package main
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestVPNManagementParse(t *testing.T) {
+	out := "VPNs:\n" +
+		"0: com.vpn.test\n" +
+		"10: com.other.vpn\n" +
+		"Active package name: com.vpn.test\n" +
+		"Active vpn type: 2\n"
+	pkg, user := parseVPNManagement(out)
+	if pkg != "com.vpn.test" || user != 0 {
+		t.Fatalf("got package=%q user=%d", pkg, user)
+	}
+	if pkg, user := parseVPNManagement("VPNs:\nActive package name: none\n"); pkg != "" || user != -1 {
+		t.Fatalf("invalid active package should not parse: package=%q user=%d", pkg, user)
+	}
+	if pkg, user := parseVPNManagement("VPNs:\nActive package name: com.vpn.test\n"); pkg != "com.vpn.test" || user != -1 {
+		t.Fatalf("missing user entry should yield -1: package=%q user=%d", pkg, user)
+	}
+}
+
+func TestVPNConnectivityAndServiceParse(t *testing.T) {
+	connectivity := "NetworkAgentInfo{... VPN:com.cloudflare.cloudflareoneagent ... InterfaceName: tun0}"
+	if got := regexPackage(vpnConnectivityPattern, connectivity); got != "com.cloudflare.cloudflareoneagent" {
+		t.Fatalf("connectivity package=%q", got)
+	}
+	service := "* ServiceRecord{a1b2 u0 android.net.VpnService io.github.romanvht.byedpi/.services.ByeDpiVpnService}"
+	if got := regexPackage(vpnServiceRecordPattern, service); got != "io.github.romanvht.byedpi" {
+		t.Fatalf("service package=%q", got)
+	}
+}
+
+func TestVPNAppIDParsing(t *testing.T) {
+	list := "com.other.app 10001 0 /data/user/0/com.other.app default:\n" +
+		"com.vpn.test 10234 0 /data/user/0/com.vpn.test default:\n"
+	if got := parsePackagesListAppID(list, "com.vpn.test"); got != 10234 {
+		t.Fatalf("packages.list appId=%d", got)
+	}
+	if got := parsePackagesListAppID(list, "com.missing.app"); got != 0 {
+		t.Fatalf("missing appId=%d", got)
+	}
+	if got := parseDumpsysPackageAppID("  userId=10218\n  appId=10218\n"); got != 10218 {
+		t.Fatalf("dumpsys userId=%d", got)
+	}
+	if got := parseDumpsysPackageAppID("userId=1000000"); got != 0 {
+		t.Fatalf("out-of-range userId=%d", got)
+	}
+}
+
+func TestVPNProcStatusParse(t *testing.T) {
+	uids := parseProcStatusUIDs("Name:\tcom.vpn.test\nUid:\t10234\t10234\t10234\t10234\nGid:\t10234\n")
+	if len(uids) != 4 || uids[0] != 10234 {
+		t.Fatalf("proc UIDs=%v", uids)
+	}
+	if got := parseProcStatusUIDs("Name: without uid\n"); len(got) != 0 {
+		t.Fatalf("expected no UIDs, got %v", got)
+	}
+}
+
+func TestVPNBypassRules(t *testing.T) {
+	got := vpnBypassRules(FirewallSpec{
+		VPNInterfaces: []string{"tun0", "tun0", "bad name", "wg1"},
+		VPNUIDs:       []int{10420, 0, 10420, 10200, -1},
+	})
+	want := [][]string{
+		{"-o", "tun0", "-j", "RETURN"},
+		{"-o", "wg1", "-j", "RETURN"},
+		{"-m", "owner", "--uid-owner", "10420", "-j", "RETURN"},
+		{"-m", "owner", "--uid-owner", "10200", "-j", "RETURN"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("bypass rules=%v want=%v", got, want)
+	}
+}
+
+func TestVPNInterfaceValidation(t *testing.T) {
+	valid := map[string]bool{
+		"tun0":                       true,
+		"wg1":                        true,
+		"ppp0":                       true,
+		"ipsec0":                     true,
+		"tun":                        true,
+		"tunl0":                      true,
+		"bad name":                   false,
+		"tun+":                       false,
+		"a.very.long.interface.name": false,
+	}
+	for name, want := range valid {
+		if got := validVPNInterfaceName(name); got != want {
+			t.Errorf("validVPNInterfaceName(%q)=%v want %v", name, got, want)
+		}
+	}
+	matches := map[string]bool{
+		"tun0":    true,
+		"wg1":     true,
+		"ppp0":    true,
+		"ipsec0":  true,
+		"tun":     false,
+		"tunl0":   false,
+		"bad name": false,
+		"tun+":    false,
+	}
+	for name, want := range matches {
+		if got := vpnInterfacePattern.MatchString(name); got != want {
+			t.Errorf("vpnInterfacePattern(%q)=%v want %v", name, got, want)
+		}
+	}
+}
+
+func TestVPNInfoSignature(t *testing.T) {
+	if got := (VPNInfo{}).Signature(); got != "off" {
+		t.Fatalf("inactive signature=%q", got)
+	}
+	v := VPNInfo{Active: true, Interfaces: []string{"tun0", "wg1"}, Package: "com.vpn.test", UIDs: []int{10234, 10235}}
+	if got, want := v.Signature(), "on|tun0,wg1|com.vpn.test|10234,10235"; got != want {
+		t.Fatalf("signature=%q want=%q", got, want)
+	}
+}
+
+func TestVPNCompatConfig(t *testing.T) {
+	c := defaultConfig()
+	if !c.VPNCompat {
+		t.Fatal("vpn_compat should default to true")
+	}
+	if err := c.Apply("vpn_compat", "off"); err != nil {
+		t.Fatal(err)
+	}
+	if c.VPNCompat {
+		t.Fatal("vpn_compat=off did not apply")
+	}
+	if !strings.Contains(string(c.Render()), "vpn_compat=0\n") {
+		t.Fatalf("rendered config missing vpn_compat: %s", c.Render())
+	}
+}

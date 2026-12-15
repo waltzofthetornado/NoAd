@@ -23,6 +23,7 @@ final class StatusModel {
         boolean hostsEnabled = true;
         boolean dnsEnabled = true;
         String httpsMode = "sni";
+        boolean vpnCompat = true;
         boolean cleanupEnabled = true;
         int cleanupIntervalHours = 24;
         boolean hostsAutoUpdate = true;
@@ -34,6 +35,10 @@ final class StatusModel {
         boolean dnsActive;
         boolean httpsActive;
         boolean firewallOk;
+        boolean vpnActive;
+        boolean vpnPaused;
+        String vpnPackage = "";
+        String vpnInterfaces = "";
         String httpsModeEffective = "off";
         String httpsModeConfig = "sni";
         String firewallError = "";
@@ -97,6 +102,7 @@ final class StatusModel {
             s.config.hostsEnabled = c.optBoolean("hosts_enabled", true);
             s.config.dnsEnabled = c.optBoolean("dns_enabled", true);
             s.config.httpsMode = c.optString("https_mode", "sni");
+            s.config.vpnCompat = c.optBoolean("vpn_compat", true);
             s.config.cleanupEnabled = c.optBoolean("cleanup_enabled", true);
             s.config.cleanupIntervalHours = c.optInt("cleanup_interval_hours", 24);
             s.config.hostsAutoUpdate = c.optBoolean("hosts_auto_update", true);
@@ -117,6 +123,18 @@ final class StatusModel {
             s.runtime.dnsActive = r.optBoolean("dns_active", false);
             s.runtime.httpsActive = r.optBoolean("https_active", false);
             s.runtime.firewallOk = r.optBoolean("firewall_ok", false);
+            s.runtime.vpnActive = r.optBoolean("vpn_active", false);
+            s.runtime.vpnPaused = r.optBoolean("vpn_paused", false);
+            s.runtime.vpnPackage = r.optString("vpn_package", "");
+            JSONArray vpnIfaces = r.optJSONArray("vpn_interfaces");
+            if (vpnIfaces != null) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < vpnIfaces.length(); i++) {
+                    if (i > 0) sb.append(", ");
+                    sb.append(vpnIfaces.optString(i, ""));
+                }
+                s.runtime.vpnInterfaces = sb.toString();
+            }
             s.runtime.httpsModeEffective = r.optString("https_mode_effective", "off");
             s.runtime.httpsModeConfig = r.optString("https_mode_config", s.config.httpsMode);
             s.runtime.firewallError = r.optString("firewall_error", "");

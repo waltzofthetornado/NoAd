@@ -22,7 +22,7 @@ final class NoadModule {
     private static final String CTL = "sh " + MODULE_DIR + "/scripts/noad-ctl.sh";
 
     private static final Set<String> CONFIG_KEYS = new HashSet<>(Arrays.asList(
-            "enabled", "hosts_enabled", "dns_enabled", "https_mode", "cleanup_enabled"
+            "enabled", "hosts_enabled", "dns_enabled", "https_mode", "vpn_compat", "cleanup_enabled"
     ));
 
     private NoadModule() {}

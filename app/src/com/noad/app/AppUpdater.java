@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -23,16 +24,18 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Checks GitHub Releases and installs the latest complete module zip through
- * KernelSU (ksud) or Magisk. The repository must be public for the app to read
- * the unauthenticated Releases API.
+ * Checks GitHub Releases without using the GitHub API and installs the latest
+ * complete module zip through KernelSU (ksud) or Magisk. The repository must be
+ * public so that release pages and assets can be read anonymously.
  */
 final class AppUpdater {
-    private static final String RELEASE_API =
-            "https://api.github.com/repos/waltzofthetornado/NoAd/releases/latest";
+    private static final String RELEASE_ROOT = "https://github.com/waltzofthetornado/NoAd";
+    private static final String RELEASES_LATEST = RELEASE_ROOT + "/releases/latest";
+    private static final String RELEASE_MANIFEST = RELEASES_LATEST + "/download/update.json";
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 60000;
     private static final long MAX_DOWNLOAD_BYTES = 128L * 1024L * 1024L;
+    private static final int MAX_MANIFEST_BYTES = 1024 * 1024;
 
     private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -69,32 +72,89 @@ final class AppUpdater {
         EXECUTOR.execute(() -> {
             Release release = null;
             String error = null;
+            String manifestError = null;
             HttpURLConnection conn = null;
             try {
-                conn = open(RELEASE_API, "application/vnd.github+json");
+                conn = open(RELEASE_MANIFEST, "application/json");
                 int code = conn.getResponseCode();
                 if (code == 200) {
-                    String body = readText(conn.getInputStream(), 1024 * 1024);
+                    String body = readText(conn.getInputStream(), MAX_MANIFEST_BYTES);
                     release = parseRelease(new JSONObject(body));
                     if (release == null) {
-                        error = "Release 中没有找到可用的模块安装包。";
+                        manifestError = "发布清单中没有找到可用的模块安装包。";
                     }
                 } else if (code == 404) {
-                    error = "未找到 Release。请确认仓库为公开状态，并且已经发布版本。";
-                } else if (code == 403 || code == 429) {
-                    error = "GitHub API 请求受限，请稍后重试。";
+                    manifestError = "未找到发布清单 update.json。";
                 } else {
-                    error = "GitHub API 返回 HTTP " + code;
+                    manifestError = "获取发布清单失败，HTTP " + code;
                 }
             } catch (Exception e) {
-                error = "检查更新失败：" + message(e);
+                manifestError = "获取发布清单失败：" + message(e);
             } finally {
                 if (conn != null) conn.disconnect();
+            }
+
+            if (release == null) {
+                try {
+                    release = fetchLatestFromRedirect();
+                    if (release == null) {
+                        error = manifestError != null
+                                ? manifestError
+                                : "未找到 Release 更新信息。请确认仓库已公开发布版本。";
+                    }
+                } catch (Exception e) {
+                    error = "检查更新失败：" + message(e);
+                }
             }
             final Release fRelease = release;
             final String fError = error;
             MAIN.post(() -> callback.onResult(fRelease, fError));
         });
+    }
+
+    /**
+     * Fallback for releases that do not carry update.json: /releases/latest
+     * redirects to /releases/tag/&lt;tag&gt; on github.com, which is not an API
+     * endpoint. Asset names are predictable from the tag.
+     */
+    private static Release fetchLatestFromRedirect() throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = open(RELEASES_LATEST, "text/html,application/xhtml+xml", false);
+            int code = conn.getResponseCode();
+            if (code < 300 || code >= 400) return null;
+            String tag = extractTagFromLocation(conn.getHeaderField("Location"));
+            if (tag.isEmpty()) return null;
+            Release release = new Release();
+            release.tagName = tag;
+            release.name = "NoAd " + tag;
+            release.htmlUrl = RELEASE_ROOT + "/releases/tag/" + tag;
+            release.assetName = "NoAd-" + tag + ".zip";
+            release.downloadUrl = RELEASE_ROOT + "/releases/download/" + tag + "/" + release.assetName;
+            release.sumsName = "SHA256SUMS-" + tag + ".txt";
+            release.sumsUrl = RELEASE_ROOT + "/releases/download/" + tag + "/" + release.sumsName;
+            return release;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private static String extractTagFromLocation(String location) {
+        if (location == null) return "";
+        int marker = location.indexOf("/releases/tag/");
+        if (marker < 0) return "";
+        String tag = location.substring(marker + "/releases/tag/".length());
+        int query = tag.indexOf('?');
+        if (query >= 0) tag = tag.substring(0, query);
+        int hash = tag.indexOf('#');
+        if (hash >= 0) tag = tag.substring(0, hash);
+        try {
+            tag = URLDecoder.decode(tag, "UTF-8");
+        } catch (Exception ignored) {
+            return "";
+        }
+        if (tag.isEmpty() || !tag.matches("[0-9A-Za-z._-]+")) return "";
+        return tag;
     }
 
     static Release parseRelease(JSONObject json) {
@@ -104,6 +164,9 @@ final class AppUpdater {
         release.name = json.optString("name", "").trim();
         release.body = json.optString("body", "");
         release.htmlUrl = json.optString("html_url", "");
+        if (release.htmlUrl.isEmpty() && !release.tagName.isEmpty()) {
+            release.htmlUrl = RELEASE_ROOT + "/releases/tag/" + release.tagName;
+        }
 
         JSONArray assets = json.optJSONArray("assets");
         JSONObject chosen = null;
@@ -330,13 +393,17 @@ final class AppUpdater {
     }
 
     private static HttpURLConnection open(String address, String accept) throws IOException {
+        return open(address, accept, true);
+    }
+
+    private static HttpURLConnection open(String address, String accept, boolean followRedirects)
+            throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(address).openConnection();
         conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
         conn.setReadTimeout(READ_TIMEOUT_MS);
-        conn.setInstanceFollowRedirects(true);
+        conn.setInstanceFollowRedirects(followRedirects);
         conn.setRequestProperty("User-Agent", "NoAd-Android");
         conn.setRequestProperty("Accept", accept);
-        conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28");
         return conn;
     }
 

@@ -299,6 +299,7 @@ public class MainActivity extends Activity {
         if (!status.moduleFound) heroSub = "NoAd 模块不可用";
         else if (!status.daemonRunning) heroSub = "后台服务未运行";
         else if (!enabled) heroSub = "所有广告过滤已暂停";
+        else if (status.runtime.vpnPaused) heroSub = "VPN / 加速器运行中，透明过滤已暂停";
         else if (!status.runtimeErrors().isEmpty()) heroSub = "部分防护异常，请查看下方提示";
         else heroSub = "正在过滤广告与追踪器";
         TextView sub = Ui.text(this, heroSub, 12.5f, R.color.hero_subtitle, Ui.regular(this));
@@ -428,6 +429,13 @@ public class MainActivity extends Activity {
                 httpsSwitch, false, modify, v -> showHttpsChooser());
         addRow(card, httpsRow, false);
 
+        // VPN / accelerator compatibility
+        IosSwitch vpnSwitch = makeSwitch(status.config.vpnCompat, modify,
+                (v, checked) -> requestConfig("vpn_compat", checked ? "1" : "0"));
+        vpnSwitch.setContentDescription("VPN 与加速器兼容开关");
+        addRow(card, Ui.row(this, R.drawable.ic_globe, R.color.green, "VPN / 加速器兼容",
+                vpnSubtitle(), vpnSwitch, false, modify, null), false);
+
         // Ad cache cleanup
         IosSwitch cleanupSwitch = makeSwitch(status.config.cleanupEnabled, modify,
                 (v, checked) -> requestConfig("cleanup_enabled", checked ? "1" : "0"));
@@ -446,6 +454,7 @@ public class MainActivity extends Activity {
         if (!status.config.dnsEnabled) return "已关闭";
         if (!status.moduleFound || !status.daemonRunning) return "已配置 · 等待后台服务";
         if (!status.config.enabled) return "已配置 · 全局保护已暂停";
+        if (status.runtime.vpnPaused) return "VPN / 加速器运行中 · DNS 过滤暂时暂停";
         if (status.runtime.dnsActive) {
             if (!status.runtime.firewallOk) return "本地 DNS 已启动 · 防火墙重定向异常";
             return "运行中 · 今日拦截 " + number(status.stats.dnsBlocked) + " 次";
@@ -461,6 +470,7 @@ public class MainActivity extends Activity {
         String modeName = modeName(mode);
         if (!status.moduleFound || !status.daemonRunning) return "已配置：" + modeName + " · 等待后台服务";
         if (!status.config.enabled) return "已配置：" + modeName + " · 全局保护已暂停";
+        if (status.runtime.vpnPaused) return "VPN / 加速器运行中 · HTTPS 过滤暂时暂停";
         if ("mitm".equals(mode)) {
             if ("mitm".equals(status.runtime.httpsModeEffective) && status.runtime.httpsActive) {
                 if (!status.runtime.firewallOk) return "解密过滤已启动 · 防火墙重定向异常";
@@ -475,6 +485,26 @@ public class MainActivity extends Activity {
         }
         if (!status.runtime.httpsError.isEmpty()) return shorten(status.runtime.httpsError, 58);
         return "域名拦截 · 等待生效";
+    }
+
+    private String vpnSubtitle() {
+        if (!status.config.vpnCompat) return "已关闭 · 不对 VPN 与加速器做特殊避让";
+        if (!status.moduleFound || !status.daemonRunning) return "已配置 · 等待后台服务";
+        if (!status.config.enabled) return "已配置 · 全局保护已暂停";
+        if (status.runtime.vpnPaused) {
+            return "检测到 VPN / 加速器 · 已暂停透明过滤";
+        }
+        if (status.runtime.vpnActive) {
+            String who = status.runtime.vpnPackage;
+            if (who == null || who.isEmpty()) {
+                who = status.runtime.vpnInterfaces;
+            }
+            if (who != null && !who.isEmpty()) {
+                return "已避让 " + shorten(who, 44) + " · 继续过滤其他应用";
+            }
+            return "已避让 VPN / 加速器 · 继续过滤其他应用";
+        }
+        return "自动避让 VPN / 加速器，避免连接冲突";
     }
 
     private static String modeName(String mode) {
@@ -596,6 +626,7 @@ public class MainActivity extends Activity {
             case "hosts_enabled": status.config.hostsEnabled = "1".equals(value); break;
             case "dns_enabled": status.config.dnsEnabled = "1".equals(value); break;
             case "https_mode": status.config.httpsMode = value; break;
+            case "vpn_compat": status.config.vpnCompat = "1".equals(value); break;
             case "cleanup_enabled": status.config.cleanupEnabled = "1".equals(value); break;
             default: break;
         }

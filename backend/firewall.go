@@ -4,22 +4,27 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
-	noadNATChain    = "NOAD_OUT"
-	noadFilterChain = "NOAD_FILTER"
+	noadNATChain       = "NOAD_OUT"
+	noadFilterChain    = "NOAD_FILTER"
+	noadOwnerTestChain = "NOAD_OWNER_TEST"
 )
 
 type FirewallSpec struct {
-	DNS    bool
-	HTTPS  bool
-	DNS4   bool
-	DNS6   bool
-	HTTPS4 bool
-	HTTPS6 bool
+	VPNInterfaces []string
+	VPNUIDs       []int
+	DNS           bool
+	HTTPS         bool
+	DNS4          bool
+	DNS6          bool
+	HTTPS4        bool
+	HTTPS6        bool
 }
 
 type firewallFamily struct {
@@ -29,8 +34,11 @@ type firewallFamily struct {
 }
 
 type Firewall struct {
-	v4 *firewallFamily
-	v6 *firewallFamily
+	v4           *firewallFamily
+	v6           *firewallFamily
+	ownerMu      sync.Mutex
+	ownerOK      bool
+	ownerChecked time.Time
 }
 
 func findSystemBinary(names ...string) string {
@@ -89,6 +97,78 @@ func (f *Firewall) deleteChain(fam *firewallFamily, table, chain string) {
 	_, _ = f.run(fam, "-t", table, "-X", chain)
 }
 
+func validVPNInterfaceName(name string) bool {
+	if len(name) == 0 || len(name) > 15 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		r := name[i]
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			continue
+		}
+		if i > 0 && (r == '_' || r == '-' || r == '.') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (f *Firewall) ownerMatchSupported() bool {
+	f.ownerMu.Lock()
+	defer f.ownerMu.Unlock()
+	if !f.ownerChecked.IsZero() && time.Since(f.ownerChecked) < 5*time.Minute {
+		return f.ownerOK
+	}
+	f.ownerOK = f.testOwnerMatch(f.v4) && f.testOwnerMatch(f.v6)
+	f.ownerChecked = time.Now()
+	return f.ownerOK
+}
+
+func (f *Firewall) testOwnerMatch(fam *firewallFamily) bool {
+	if fam == nil {
+		return true
+	}
+	for _, table := range []string{"filter", "nat"} {
+		f.deleteOwnerTestChain(fam, table)
+		if _, err := f.run(fam, "-t", table, "-N", noadOwnerTestChain); err != nil {
+			return false
+		}
+		_, err := f.run(fam, "-t", table, "-A", noadOwnerTestChain, "-m", "owner", "--uid-owner", "0", "-j", "RETURN")
+		f.deleteOwnerTestChain(fam, table)
+		if err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func (f *Firewall) deleteOwnerTestChain(fam *firewallFamily, table string) {
+	_, _ = f.run(fam, "-t", table, "-F", noadOwnerTestChain)
+	_, _ = f.run(fam, "-t", table, "-X", noadOwnerTestChain)
+}
+
+func vpnBypassRules(spec FirewallSpec) [][]string {
+	var rules [][]string
+	seenIface := make(map[string]bool)
+	for _, iface := range spec.VPNInterfaces {
+		if !validVPNInterfaceName(iface) || seenIface[iface] {
+			continue
+		}
+		seenIface[iface] = true
+		rules = append(rules, []string{"-o", iface, "-j", "RETURN"})
+	}
+	seenUID := make(map[int]bool)
+	for _, uid := range spec.VPNUIDs {
+		if uid <= 0 || seenUID[uid] {
+			continue
+		}
+		seenUID[uid] = true
+		rules = append(rules, []string{"-m", "owner", "--uid-owner", strconv.Itoa(uid), "-j", "RETURN"})
+	}
+	return rules
+}
+
 func (f *Firewall) Cleanup() error {
 	var errs []string
 	for _, fam := range []*firewallFamily{f.v4, f.v6} {
@@ -143,6 +223,7 @@ func (f *Firewall) Apply(spec FirewallSpec) error {
 		return fmt.Errorf("SO_MARK 不可用，已停用重定向以避免 DNS/HTTPS 回环：%w", err)
 	}
 	var problems []string
+	bypass := vpnBypassRules(spec)
 	families := []struct {
 		fam     *firewallFamily
 		dnsOn   bool
@@ -166,6 +247,7 @@ func (f *Firewall) Apply(spec FirewallSpec) error {
 		var rules [][]string
 		if item.dnsOn || item.httpsOn {
 			rules = append(rules, []string{"-m", "mark", "--mark", fmt.Sprintf("0x%x", noadMark), "-j", "RETURN"})
+			rules = append(rules, bypass...)
 		}
 		if item.dnsOn {
 			if fam.v6 {
@@ -200,6 +282,7 @@ func (f *Firewall) Apply(spec FirewallSpec) error {
 		var filterRules [][]string
 		if item.httpsOn {
 			filterRules = append(filterRules, []string{"-m", "mark", "--mark", fmt.Sprintf("0x%x", noadMark), "-j", "RETURN"})
+			filterRules = append(filterRules, bypass...)
 			reject := "icmp-port-unreachable"
 			if fam.v6 {
 				reject = "icmp6-port-unreachable"

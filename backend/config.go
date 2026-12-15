@@ -15,6 +15,7 @@ type Config struct {
 	HostsEnabled             bool     `json:"hosts_enabled"`
 	DNSEnabled               bool     `json:"dns_enabled"`
 	HTTPSMode                string   `json:"https_mode"` // off | sni | mitm
+	VPNCompat                bool     `json:"vpn_compat"`
 	CleanupEnabled           bool     `json:"cleanup_enabled"`
 	CleanupIntervalHours     int      `json:"cleanup_interval_hours"`
 	HostsAutoUpdate          bool     `json:"hosts_auto_update"`
@@ -28,6 +29,7 @@ func defaultConfig() Config {
 		HostsEnabled:             true,
 		DNSEnabled:               true,
 		HTTPSMode:                "sni",
+		VPNCompat:                true,
 		CleanupEnabled:           true,
 		CleanupIntervalHours:     24,
 		HostsAutoUpdate:          true,
@@ -52,6 +54,7 @@ func (c Config) Render() []byte {
 	b.WriteString("hosts_enabled=" + boolInt(c.HostsEnabled) + "\n")
 	b.WriteString("dns_enabled=" + boolInt(c.DNSEnabled) + "\n")
 	b.WriteString("https_mode=" + c.HTTPSMode + "\n")
+	b.WriteString("vpn_compat=" + boolInt(c.VPNCompat) + "\n")
 	b.WriteString("cleanup_enabled=" + boolInt(c.CleanupEnabled) + "\n")
 	b.WriteString("cleanup_interval_hours=" + strconv.Itoa(c.CleanupIntervalHours) + "\n")
 	b.WriteString("hosts_auto_update=" + boolInt(c.HostsAutoUpdate) + "\n")
@@ -165,6 +168,12 @@ func (c *Config) Apply(key, value string) error {
 		default:
 			return fmt.Errorf("https_mode must be off, sni or mitm")
 		}
+	case "vpn_compat":
+		b, err := parseBoolValue(value)
+		if err != nil {
+			return err
+		}
+		c.VPNCompat = b
 	case "cleanup_enabled":
 		b, err := parseBoolValue(value)
 		if err != nil {

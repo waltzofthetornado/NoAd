@@ -55,6 +55,8 @@ func configValue(c Config, key string) (any, bool) {
 		return c.DNSEnabled, true
 	case "https_mode":
 		return c.HTTPSMode, true
+	case "vpn_compat":
+		return c.VPNCompat, true
 	case "cleanup_enabled":
 		return c.CleanupEnabled, true
 	case "cleanup_interval_hours":
