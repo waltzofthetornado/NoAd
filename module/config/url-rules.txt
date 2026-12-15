@@ -1,0 +1,9 @@
+# NoAd HTTPS URL 规则（仅在“解密过滤 / mitm”模式下生效）
+# 格式：域名/路径模式。* 可匹配任意字符（包括 /）。
+# 域名单独一行表示拦截整个域名；域名与其子域名都会命中。
+# 支持 ||example.com/ads^ 这种 Adblock 写法（末尾 ^ 视为前缀通配）。
+# 命中白名单的请求优先放行。修改后请在 App 的“规则管理”中保存。
+# 以下为低风险的视频广告端点示例：
+youtube.com/pagead/*
+youtube.com/api/stats/ads*
+youtube.com/get_midroll_info*

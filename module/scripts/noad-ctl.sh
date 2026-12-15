@@ -1,0 +1,86 @@
+#!/system/bin/sh
+# NoAd control interface used by the NoAd Android app and by shell users.
+# Every subcommand writes JSON (except successful daemon notification, which is
+# silent). Rule text is passed as file paths, never interpolated into a shell.
+
+MODDIR="${NOAD_MODULE_DIR:-/data/adb/modules/noad}"
+DATA="${NOAD_DATA_DIR:-/data/adb/noad}"
+export NOAD_MODULE_DIR="$MODDIR"
+export NOAD_DATA_DIR="$DATA"
+export PATH="/data/adb/magisk:/system/bin:/system/xbin:$PATH"
+BIN="$DATA/bin/noad"
+
+fail() {
+  # The fixed messages below contain no double quotes.
+  printf '{"ok":false,"error":"%s"}\n' "$1"
+  exit 1
+}
+
+[ -x "$BIN" ] || fail "NoAd backend is not ready. Reboot the device once."
+
+notify_daemon() {
+  pid="$(cat "$DATA/run/daemon.pid" 2>/dev/null)"
+  [ -n "$pid" ] || return 0
+  [ -r "/proc/$pid/cmdline" ] || return 0
+  if tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'noad'; then
+    kill -HUP "$pid" 2>/dev/null || true
+  fi
+}
+
+case "$1" in
+  status)
+    exec "$BIN" status
+    ;;
+  set)
+    [ "$#" -eq 3 ] || fail "usage: set KEY VALUE"
+    "$BIN" config set "$2" "$3"
+    rc=$?
+    [ "$rc" -eq 0 ] && notify_daemon
+    exit "$rc"
+    ;;
+  apply)
+    notify_daemon
+    printf '{"ok":true}\n'
+    ;;
+  update-hosts|hosts-update)
+    "$BIN" hosts build --fetch
+    rc=$?
+    [ "$rc" -eq 0 ] && notify_daemon
+    exit "$rc"
+    ;;
+  rebuild-hosts|hosts-rebuild)
+    "$BIN" hosts build --offline
+    rc=$?
+    [ "$rc" -eq 0 ] && notify_daemon
+    exit "$rc"
+    ;;
+  clean-now)
+    exec "$BIN" clean
+    ;;
+  rules-get)
+    exec "$BIN" rules get
+    ;;
+  rules-install)
+    [ "$#" -eq 5 ] || fail "usage: rules-install HOSTS ALLOW URL BYPASS"
+    "$BIN" rules install --custom-hosts "$2" --allowlist "$3" --url-rules "$4" --bypass "$5"
+    rc=$?
+    [ "$rc" -eq 0 ] && notify_daemon
+    exit "$rc"
+    ;;
+  ca-info)
+    exec "$BIN" ca info
+    ;;
+  export-ca)
+    "$BIN" ca export --dest "/sdcard/Download/NoAd-CA.crt"
+    exit $?
+    ;;
+  version)
+    exec "$BIN" version
+    ;;
+  firewall-cleanup)
+    exec "$BIN" firewall cleanup
+    ;;
+  *)
+    fail "unknown command"
+    ;;
+esac

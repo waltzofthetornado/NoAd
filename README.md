@@ -1,0 +1,340 @@
+# NoAd
+
+![NoAd 应用图标](docs/icon.png)
+
+**NoAd** 是一个 Magisk 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS 域名/解密过滤**，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入并重启后，系统会自动出现一个名为 **NoAd** 的 iOS 风格设置应用，无需单独安装。
+
+> 版本 1.0.0 · Android 8.0+ (API 26) · Magisk · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+
+---
+
+## 功能一览
+
+| 功能 | 说明 |
+| --- | --- |
+| Hosts 规则 | 内置 **204,528** 条广告/追踪域名（1Hosts Lite + AdAway 快照），以系统级 bind mount 覆盖 `/system/etc/hosts`，可随时开关。 |
+| 远程规则更新 | 从 `sources.txt` 下载并合并规则；同一行可用 `\|` 配置备用镜像。失败时保留旧规则。默认每周自动更新一次，可在 App 内立即更新。 |
+| DNS 过滤 | iptables 将本机 UDP/TCP 53 重定向到 `127.0.0.1:5353` 的内置 DNS 过滤器，命中规则返回 `NXDOMAIN`。支持白名单、自定义上游、IPv4/IPv6。 |
+| HTTPS 过滤 | 三种模式：`关闭` / `域名拦截`（只读 SNI，不解密）/ `解密过滤`（本机 CA 终止 TLS，按 URL 规则过滤）。 |
+| HTTPS URL 规则 | 解密模式下按“域名/路径通配符”拦截，例如 `youtube.com/pagead/*`、`example.com/ads/*`。 |
+| 解密绕过 | 使用证书固定（pinning）的域名、支付、账号服务可直接透明转发，不做 TLS 解密；仍会经过 SNI 域名拦截。 |
+| 广告缓存清理 | 每 24 小时扫描 `/data/user`、`/data/user_de`、`/data/media/*/Android/data` 中的 App `cache` 目录，只删除名称符合广告 SDK 特征的子目录/文件，不碰应用数据、数据库与普通缓存。 |
+| 定时可靠性 | 上次清理时间写入 `state/cleanup.json`；即使频繁重启，也不会出现“每次开机都清一次”，离线或错过后会在下一次守护进程检查时补做。 |
+| 故障安全 | 应用重定向前后用带 fwmark 的 DNS 请求自检；重定向后再用保留测试域名 `noad-selftest.invalid` 验证本地 DNS 链路。自检失败（离线、路由策略不兼容、防火墙链被清除等）会主动撤掉重定向；守护进程每 30 秒重试，并每 60 秒做一次运行期巡检。 |
+| 设置 App | iOS 分组列表风格，支持浅色/深色模式、自定义 iOS 开关、底部操作表、三个 HTTPS 模式选择、规则编辑器、统计、CA 导出。App 无网络权限，所有系统操作通过 `su` 调用固定控制脚本。 |
+| 自动安装设置 | App 以 `system/priv-app/NoAd/NoAd.apk` 形式随模块挂载，重启后自动出现在桌面。 |
+
+---
+
+## 安装
+
+1. 下载发布包 `NoAd-v1.0.0.zip`（本仓库 `dist/` 目录，或自行执行构建脚本生成）。
+2. 在 **Magisk App → 模块 → 从本地安装**，选择该 zip。
+3. 安装完成后 **重启设备**。
+4. 桌面上会自动出现 **NoAd** 图标；第一次打开需要在 Magisk 弹窗中授予 Root 权限。
+5. 打开后查看顶部状态卡片，确认“保护已开启”。如果 DNS/HTTPS 的自检因开机时网络尚未就绪而暂未通过，等网络连接后数秒到 30 秒会自动恢复；也可点击右上角刷新。
+
+> 模块不修改真实 `/system` 分区；移除模块并重启即可恢复原状。
+
+### 更新与卸载
+
+- **更新**：在 Magisk 中直接刷入新版本 zip，重启即可。`/data/adb/noad/` 下的配置、规则、缓存清理记录、CA 证书、日志会保留；新版本的内置基础规则会在升级时合并（`custom-hosts.txt` 等用户规则不会被覆盖）。
+- **卸载**：在 Magisk 中移除 NoAd 模块并重启。`uninstall.sh` 会停止守护进程、撤销防火墙链、卸载 hosts/CA 挂载并删除 `/data/adb/noad`（其中包含 CA 私钥）。系统应用与系统级 CA 会在重启后消失。
+- 如果只想临时停用，关闭 App 顶部的总开关，或在 Magisk 中禁用模块后重启；禁用模块不会删除数据。
+
+---
+
+## 工作方式
+
+```text
+                      ┌──────────────────────────────┐
+                      │  NoAd App (system/priv-app)   │
+                      │  su → noad-ctl.sh (JSON)      │
+                      └──────────────┬───────────────┘
+                                     │ 配置、规则、清理、状态
+┌────────────────────────────────────▼──────────────────────────────────┐
+│ /data/adb/noad/bin/noad daemon (root, service.sh 守护)                │
+│                                                                       │
+│  iptables nat: NOAD_OUT        iptables filter: NOAD_FILTER            │
+│  ├─ DNS  UDP/TCP 53 → :5353    └─  HTTPS 开启时拒绝 UDP/443 (QUIC)     │
+│  ├─ HTTP TCP 80   → :18080                                            │
+│  └─ HTTPS TCP 443 → :18443                                            │
+│                                                                       │
+│  DNS 过滤器 :5353  ──上游──▶ 223.5.5.5 / 119.29.29.29 / 1.1.1.1 ...   │
+│  HTTPS 代理 :18443 ──SNI 域名拦截 / 可选 TLS 解密 + URL 规则──▶ 原站点  │
+│  HTTP 过滤  :18080 ── URL 规则 ──▶ 原站点                              │
+│                                                                       │
+│  定时器：Hosts 自动更新、24h 广告缓存清理                              │
+└───────────────────────────────────────────────────────────────────────┘
+```
+
+- 只有标记为 `0x04000000` 的 NoAd 自身出站 DNS/HTTP(S) 套接字绕过重定向；这是高位的非网络选择 fwmark，不改变 Android 的默认网络选择。重定向前后与运行期都有自检，见上文。
+- 启用 HTTPS 过滤时，UDP 443（QUIC）会被拒绝，促使客户端回退到 TCP/TLS。这只在 HTTPS 过滤开启时生效。
+- DNS/HTTPS 只监听 `127.0.0.1`/`::1`，不向局域网暴露。
+
+### 启动阶段
+
+| 阶段 | 文件 | 动作 |
+| --- | --- | --- |
+| Magisk 安装 | `customize.sh` → `scripts/init-data.sh` | 复制后端，初始化默认配置/规则，生成独立 Root CA（RSA 2048，10 年），构建初始 hosts。 |
+| post-fs-data | `post-fs-data.sh` → `scripts/init-data.sh` → `scripts/mounts.sh boot` | 初始化尚未完成的数据；bind mount hosts 与合并后的系统 CA 存储（`/apex/com.android.conscrypt/cacerts` 以及 `/system/etc/security/cacerts`），保证 zygote 启动前生效。 |
+| late_start service | `service.sh` → `noad daemon` | 启动后台服务；每次异常退出最多等待 3 秒后重启，并先清理遗留防火墙链。 |
+| 守护进程运行期 | `noad daemon` | 应用 iptables 链、监听配置/规则变化、自检、自动更新、24h 清理、将 hosts/CA 同步到 zygote 命名空间（Android 14+ 私有 APEX 挂载兼容）。 |
+
+### Hosts 过滤
+
+- 活动规则位于 `/data/adb/noad/hosts`，由 `noad hosts build` 合并 **基础规则 + 远程规则缓存 + 自定义规则**，再剔除 **白名单** 后去重生成。
+- 通过 bind mount 生效，不修改系统分区；关闭 Hosts 时挂载干净的最小 hosts（`127.0.0.1 localhost` / `::1 localhost`）。
+- 采用 `0.0.0.0 domain` 与 `127.0.0.1 localhost` 格式，兼容 Android 解析器以及沿用 hosts 的应用。
+- Hosts 文件是“域名级”规则；子域名不会自动跟随，但 DNS 过滤与 HTTPS SNI 过滤使用**后缀匹配**，会拦截子域名。
+
+### DNS 过滤
+
+- 规则匹配顺序：**先白名单，后拦截**；匹配域名本身及其父级后缀。
+- 命中时返回 `NXDOMAIN`（所有查询类型）；未命中则把原始查询（含 EDNS）转发给配置的上游，支持 UDP 与 TCP 回退。
+- 默认上游：`223.5.5.5`、`119.29.29.29`、`1.1.1.1`、`8.8.8.8`。
+- 该功能在端口 53 上接管系统解析器以及自行发送 DNS 的应用；使用 **Private DNS (DoT)**、应用内 **DoH** 或 VPN 的解析不会被端口 53 重定向捕获。这类情况下，HTTPS 过滤的 SNI 层仍可对后续连接做域名拦截。
+
+### HTTPS / HTTP 过滤
+
+| 模式 | 行为 | 证书 |
+| --- | --- | --- |
+| `off` | 不重定向 HTTP/HTTPS。 | 不需要 |
+| `sni`（默认） | 读取 ClientHello 的 SNI，命中域名规则则直接断开；其它连接原样透明转发，不解密。 | 不需要 |
+| `mitm` | 命中以下条件之一时不终止 TLS，直接透明转发：白名单命中、解密绕过命中、带 ECH、无 SNI/SNI 非合法域名。其余连接用本机 NoAd Root CA 即时签发每个域名的叶子证书（ECDSA P-256，14 天），以 HTTP/1.1 转发请求，并应用 Host 域名规则与 URL 规则。 | 需要系统信任 CA |
+
+- `sni` 模式的域名拦截与 `mitm` 模式的域名检查共用同一份 hosts/allowlist 规则；白名单优先。
+- `mitm` 模式可额外检查 `url-rules.txt`。规则命中的请求返回 `403 Blocked by NoAd`。
+- `https-bypass.txt` 只在 `mitm` 模式生效；不加绕过时，使用证书固定的应用可能报网络错误。
+- CA：安装时生成，证书 `data/certs/ca.crt`，私钥仅 root 可读（`0600`）。模块安装后会**始终**将这张 CA 合并到系统信任库——即使用户当前只用 `sni` 模式。这是为了让用户可在 App 中随时切换 `mitm` 而无需重新生成信任。卸载模块并重启后 CA 消失。如果对这一点敏感，请勿安装本模块，或始终使用 `sni` 模式。
+- 自动兼容 Android 14+ 的 Conscrypt APEX 证书路径，并在运行时把新的 hosts/CA 挂载传播到 zygote 的 mount namespace，使新孵化的应用进程能看到更新。
+
+### 广告缓存清理
+
+- 默认每 **24 小时**清理一次；`cleanup_interval_hours` 默认 24。
+- 扫描路径：
+  - `/data/user/<user>/<pkg>/cache`
+  - `/data/user_de/<user>/<pkg>/cache`
+  - `/data/media/<user>/Android/data/<pkg>/cache`
+- 只在上述 cache 目录中向下最多 6 层查找名称符合广告 SDK 特征的目录/文件；命中目录时清空其内容并保留目录本身（避免应用因缓存目录消失而异常），命中文件则删除。
+- 名称识别既做分隔符/驼峰分词（`ad`、`ads`、`advert`、`admob`、`adcache`、`adsdk` 等），也匹配已知 SDK 特征子串（`applovin`、`unityads`、`vungle`、`chartboost`、`mopub`、`inmobi`、`adcolony`、`ironsource`、`supersonic`、`tapjoy`、`mintegral`、`fyber`、`startapp`、`pangle`、`bytedance` 等）。因此不会误删 `downloads`、`shadow`、`header` 等普通词。
+- 内置跳过 `android`、SystemUI、电话、设置、蓝牙、NFC、权限控制器、providers、`com.noad.app` 等关键包；可在 `cleanup-skip.txt` 增加包名匹配（支持 `*`）。
+- 只删除缓存，不删除应用数据库、shared_prefs 或 `/data/data` 下的业务文件；广告 SDK 把数据存在 `files/`/`databases/` 的情况不在此功能范围内。
+
+---
+
+## App 使用
+
+- **顶部状态卡**：总开关、Hosts/持久规则数量、当前启用的防护项。
+- **防护**：
+  - `Hosts 规则`、`DNS 过滤`、`广告缓存清理` 为开关。
+  - `HTTPS 过滤`：开关在“关闭 ↔ 域名拦截”之间切换；**点击文字行**打开三个模式的操作表，可切换到“解密过滤（实验性）”。
+  - 总开关关闭后，系统 hosts 切回干净版本，iptables 重定向全部撤销，定时清理暂停；配置会保留。
+- **维护**：
+  - `规则管理`：编辑自定义 Hosts、域名白名单、HTTPS URL 规则、HTTPS 解密绕过；保存后立即重建 hosts 并热重载。
+  - `立即更新 Hosts 规则`：从 `sources.txt` 拉取远程规则（失败会回退镜像；全部失败保留旧规则）。
+  - `立即清理广告缓存`：无需等待 24 小时立即执行一次。
+  - `导出 CA 证书`：输出到 `/sdcard/Download/NoAd-CA.crt`，用于其它工具/设备手动信任。
+  - `NoAd Root CA` 行显示 CA 是否被系统信任与有效期。
+- **今日统计**：DNS 拦截、HTTPS 拦截（含 SNI 和 URL 拦截）、HTTP 拦截（仅大于 0 时显示）、解密检查连接数、累计清理字节数。
+- 右上角刷新按钮可手动刷新；从“规则管理”返回后也会自动刷新。
+- 支持深色模式（跟随系统），所有对话框、开关、卡片都有深色配色。
+
+### 规则编辑器语法
+
+| 文件 | 格式 | 示例 |
+| --- | --- | --- |
+| 自定义 Hosts | hosts 行、裸域名或 ABP `\|\|domain^` | `0.0.0.0 ads.example.com`、`ads.example.com` |
+| 域名白名单 | 每行一个域名，支持 `*.`、`@@\|\|domain^` | `example.com`（同时放行所有子域名） |
+| HTTPS URL 规则 | `域名/路径模式`，`*` 匹配任意字符（含 `/`）；域名单独出现表示整域拦截；ABP 末尾 `^` 会转成路径前缀通配 | `example.com/ads/*`、`youtube.com/api/stats/ads*`、`\|\|example.com/ads^` |
+| 解密绕过 | 每行一个域名（支持 `*.`/`@@\|\|` 写法）；仅对 `mitm` 生效 | `accounts.google.com` |
+
+- 以 `#` 或 `!` 开头的行是注释；`rules install` 会校验每一行并返回中文行号错误，不会默默保存半份规则。
+- 白名单优先于所有拦截规则。白名单中的域名也不会进入 URL 规则检查。
+- URL 规则匹配的是请求路径（转义后的 path）加 `?query`，大小写敏感；主机名不区分大小写且按后缀匹配。
+
+---
+
+## 文件与配置
+
+### 运行时目录 `/data/adb/noad/`
+
+| 路径 | 说明 |
+| --- | --- |
+| `config.conf` | 主配置（0600）。App 会写其中一部分键。 |
+| `hosts` / `hosts.base` / `hosts.remote` | 活动规则、内置基础规则（来自 `module/config/hosts.base`）、远程规则缓存。 |
+| `hosts.clean` | 关闭 Hosts 时使用的干净 hosts。 |
+| `custom-hosts.txt` | 自定义 Hosts 规则（App 中编辑）。 |
+| `allowlist.txt` | 域名白名单。 |
+| `url-rules.txt` | HTTPS URL 规则。 |
+| `https-bypass.txt` | HTTPS 解密绕过列表。 |
+| `sources.txt` | 远程规则源列表（每行一个源，可用 `\|` 或空格分隔备用地址）。 |
+| `cleanup-skip.txt` | 清理时额外跳过的包名（支持 `*`）。 |
+| `certs/ca.crt`、`ca.key`、`ca.hash` | 本机 Root CA；私钥 0600；`ca.hash` 是 Android CA 存储使用的旧式 subject hash。 |
+| `scripts/` | 运行时使用的 `mounts.sh`、`init-data.sh`、`noad-ctl.sh` 副本。 |
+| `state/` | `runtime.json`、`hosts.json`、`stats.json`、`cleanup.json`、`version` 等状态，以及锁文件。 |
+| `run/daemon.pid` | 守护进程 PID。 |
+| `log/` | `daemon.log`、`mount.log`、`init.log`、`hosts.log`、`clean.log`、`ca-init.log`、`install.log`。 |
+
+### 配置键（`config.conf`）
+
+| 键 | 默认 | 说明 |
+| --- | --- | --- |
+| `enabled` | `1` | 总开关。`0` 时 hosts 切回干净文件并撤销全部重定向（CA 与配置保留）。 |
+| `hosts_enabled` | `1` | Hosts 规则开关。 |
+| `dns_enabled` | `1` | DNS 过滤开关。 |
+| `https_mode` | `sni` | `off` / `sni` / `mitm`。 |
+| `cleanup_enabled` | `1` | 定时清理开关。 |
+| `cleanup_interval_hours` | `24` | 清理间隔，1–720 小时；App 不暴露此高级项，可手动修改。 |
+| `hosts_auto_update` | `1` | 是否自动更新 Hosts。 |
+| `hosts_update_interval_hours` | `168` | 自动更新间隔，1–8760 小时。 |
+| `dns_upstreams` | `223.5.5.5 119.29.29.29 1.1.1.1 8.8.8.8` | 空格分隔的 IP 列表，可带 `:端口`（最多 8 个）；不支持 IPv6 字面量以外的域名。 |
+
+直接编辑后，可执行下列命令让守护进程立即重读（需要 root）：
+
+```sh
+export NOAD_DATA_DIR=/data/adb/noad NOAD_MODULE_DIR=/data/adb/modules/noad
+sh /data/adb/modules/noad/scripts/noad-ctl.sh apply
+```
+
+### `sources.txt`
+
+- 不可用行以 `#` 注释；同一行可用 `|` 或空格写多个 URL，按顺序尝试，全部失败才算该源失败。
+- 内置初始规则是 1Hosts Lite 与 AdAway 在构建时的快照；首次运行时不会减少或覆盖基础规则。`hosts_auto_update` 到期后才会联网刷新。
+- 默认源顺序：AdAway → 1Hosts Lite（jsDelivr 优先，GitHub raw 回退）。
+- 更新失败会保留现有活动规则与远程缓存，并在 App 中显示失败原因与失败源。
+
+### 小工具
+
+| 命令 | 作用 |
+| --- | --- |
+| `sh .../noad-ctl.sh status` | 输出 App 使用的完整状态 JSON。 |
+| `sh .../noad-ctl.sh set <key> <value>` | 修改一个配置项并通知守护进程热重载。 |
+| `sh .../noad-ctl.sh update-hosts` | 立即联网更新规则。 |
+| `sh .../noad-ctl.sh clean-now` | 立即清理广告缓存。 |
+| `sh .../noad-ctl.sh rules-get` | 以 JSON 返回四份规则文件内容。 |
+| `sh .../noad-ctl.sh export-ca` | 导出 CA 到 `Download/NoAd-CA.crt`。 |
+| 在 Magisk 模块页点“操作” | 执行 `action.sh`，立即清理缓存并输出摘要。 |
+
+日志示例：
+
+```sh
+tail -n 80 /data/adb/noad/log/daemon.log
+tail -n 40 /data/adb/noad/log/hosts.log
+cat /data/adb/noad/state/runtime.json
+```
+
+---
+
+## HTTPS 解密过滤：注意事项（请先读完再开启）
+
+这是本模块唯一可能**破坏应用联网**的功能，默认关闭（默认 `sni`）。开启前请理解：
+
+1. **证书固定（Certificate Pinning）**：部分银行、支付、社交、Google/Apple 服务会在应用内校验服务器证书链，不信任任何用户/系统安装的第三方 CA。解密这些连接通常会让它们直接失败。`https-bypass.txt` 预置了一组高风险的账号/支付/通讯域名，但无法覆盖所有应用；可按需添加。
+2. **HTTP/2 限制**：解密模式向下游只协商 `http/1.1`（减少实现复杂度与外部依赖）。只支持 HTTP/2 的应用或端点可能失败；若要访问它们，把它们加入解密绕过列表，或使用默认的 `sni` 模式。
+3. **QUIC/HTTP3**：HTTPS 过滤开启期间会拒绝 UDP 443，让浏览器和应用回退到 TCP。这是为了让 TLS 检查真正生效，但可能使某些强依赖 QUIC 的服务延迟增加。
+4. **ECH**：ClientHello 带 Encrypted ClientHello 扩展时会直接透明转发，不做解密。
+5. **证书固定、TLS 1.3 early data、自定义 CA 校验、双向 TLS（mTLS）**：未做特殊适配；可能失败。
+6. **CA 信任范围**：安装本模块后，NoAd Root CA 在系统范围内被信任（直到卸载模块并重启），即使只使用 `sni` 模式也一样。没有 root 权限的第三方应用拿不到 CA 私钥（`/data/adb/noad/certs/ca.key` 为 0600、由 root 的 `adb_data_file`/Magisk 目录保护）；但请自行评估威胁模型。
+7. **App 的“解密检查”计数**：统计的是完成 TLS 终止的连接数，不代表每个请求都被修改或成功过滤；失败握手不计入。
+8. **系统/安全应用**：连接 `accounts.google.com`、`android.clients.google.com`、`play.googleapis.com` 等已默认绕过；不要为了方便把所有域名都加入绕过列表，否则解密模式只剩 SNI 域名拦截的效果。
+
+如果开启后遇到应用无法联网：先在 App 中切回“域名拦截”，或把对应域名加入“解密绕过”；确认不需要解密后再关闭开关。
+
+---
+
+## 构建
+
+### 依赖
+
+- Go 1.22+（后端仅使用 Go 标准库，`CGO_ENABLED=0` 交叉编译）
+- JDK 17+（`javac` / `jar` / `keytool`）
+- Android SDK：一个 platform 的 `android.jar` 与 build-tools（`aapt2`、`zipalign`、`lib/d8.jar`、`lib/apksigner.jar`）
+- `python3` + Pillow（重新生成图标时使用）
+- `zip`、`unzip`、`curl`（可选）
+
+### 命令
+
+```sh
+# 完整的后端 + APK + Magisk ZIP
+tools/build_all.sh
+
+# 只重新构建 APK / 后端 / 模块
+tools/build_apk.sh
+tools/build_backend.sh
+tools/package_module.sh
+
+# 运行后端自动化测试
+cd backend && go test ./...
+# 包含一次真实规则源下载测试
+cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .
+
+# 离线重算内置 hosts 基础表（使用 assets/ 中的快照）
+tools/rebuild_base_hosts.sh
+```
+
+- 默认从 `ANDROID_SDK_ROOT`/`ANDROID_HOME` 或 `~/Android/Sdk` 查找 `platforms/android-*/android.jar` 与最新的 `build-tools`。也可用环境变量覆盖：`ANDROID_JAR`、`BUILD_TOOLS`、`AAPT2`、`ZIPALIGN`、`D8_JAR`、`APKSIGNER_JAR`。
+- 签名密钥在 `app/keystore/noad-release.jks`，密码在 `tools/keystore.properties`。这是本项目本地发布密钥（用于保证同包名后续版本签名一致），**不是** Google Play 密钥；若要公开分发请替换为你自己的密钥并妥善保管。
+- 本项目的构建环境是 ARM64 Linux 容器，官方 Android build-tools 只有 x86_64 二进制；因此这里通过 `qemu-x86_64-static` 包装器运行 `aapt2` 和 `zipalign`，并用环境变量把它们传给 `build_apk.sh`。普通 x86_64 主机直接用 SDK 的 build-tools 即可，无需包装器。
+- App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `100` / `1.0.0`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.0`。
+
+### 目录结构
+
+```text
+.
+├── app/                  Android 设置应用源码与图标资源（无 AndroidX）
+│   ├── src/com/noad/app/
+│   ├── res/
+│   ├── AndroidManifest.xml
+│   └── keystore/         本地签名密钥
+├── backend/              Go 后端（hosts/DNS/HTTPS/防火墙/清理/守护进程）
+├── module/               Magisk 模块源文件（最终会打成 ZIP）
+│   ├── config/           默认配置、规则源、基础 hosts、URL/绕过规则
+│   ├── scripts/          init-data.sh、mounts.sh、noad-ctl.sh
+│   ├── bin/<abi>/noad    交叉编译后端
+│   └── system/priv-app/NoAd/NoAd.apk
+├── assets/               原始图标与规则源快照（用于重新生成）
+├── docs/                 图标预览
+├── licenses/             规则源许可证
+├── tools/                构建/资源/基础表重建脚本
+├── dist/                 构建产物（ZIP / APK）
+├── module.prop 等        Magisk 模块入口与生命周期脚本
+├── README.md
+└── LICENSE
+```
+
+---
+
+## 测试与验证状态
+
+- 后端自动化测试（`go test ./...`）覆盖：域名解析/规则严格校验/白名单优先级、URL 通配规则、hosts 离线构建、广告缓存识别与真实临时目录清理、DNS 服务器拦截与转发、TLS ClientHello 解析、HTTPS `sni` 透传、`mitm` 解密与 URL 拦截、HTTP 明文 URL 过滤。
+- 真实规则源下载测试（`NOAD_NET_TEST=1`）覆盖了 AdAway 拉取与合并；生产默认源中的 1Hosts jsDelivr/GitHub 镜像逻辑与其一致。
+- APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。
+- 模块 ZIP 已通过 `unzip -t` 完整性检查。
+- **尚未完成**：由于交付环境没有 Magisk root 运行时，未在本机或真机上执行“刷入 ZIP → 重启 → 系统 CA 信任 → 桌面 App 启动”的端到端验证。Android 14+ 的 APEX 证书挂载、zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 Magisk 的模块禁用/卸载能力。
+
+---
+
+## 已知限制
+
+- 仅支持 **Magisk**（标准 `/data/adb/modules` 生命周期脚本）；未在 KernelSU/APatch 上测试。若使用它们，可能需要在对应 root 管理器中调整挂载/服务机制。
+- DNS 过滤只处理端口 53：Private DNS（DoT 853）、应用内 DoH、VPN、非标准 DNS 端口可绕过它。HTTPS SNI 过滤仍能对 TCP 443 连接做域名拦截，但 DoH 解析本身不会被端口 53 规则捕获。
+- 解密模式不支持下游 HTTP/2、ECH、mTLS 以及内置固定证书的应用。默认的 `sni` 模式无此问题（只做域名级 SNI 过滤）。
+- 清理功能依赖目录/文件名的启发式匹配，可能漏掉用随机名/首字母缩写且不在特征表里的 SDK 缓存，也可能删除名为 `ads` 的普通缓存目录（仅限 `cache` 内）。可通过 `cleanup-skip.txt` 排除整包。不清理 `files/`、`databases/`、`shared_prefs/`。
+- 只过滤本机（OUTPUT）流量，不对热点/网络共享的其它设备做透明代理。
+- 设备若缺少 `iptables`/`ip6tables`、`xt_mark`、`SO_MARK` 权限或相关内核能力，DNS/HTTPS 重定向会被自动停用并在 App 中提示；Hosts 与清理仍可用。IPv6 netfilter 不可用时会退化为只过滤 IPv4。
+- 204,528 条基础规则会在守护进程中解析为内存结构（约几十 MB 量级），极低内存设备可能在加载时被系统回收；此时服务循环会重启后端，必要时可精简 `hosts.base` 或改用更小的规则源。
+- 页面布局为固定竖屏；横屏/折叠屏大屏未专门适配。
+- 本机 CA 被系统信任时，所有应用都会信任它；启用模块即表示你接受这一安全权衡。
+
+---
+
+## 许可证与致谢
+
+- NoAd 代码：MIT（见 [LICENSE](LICENSE)）。
+- 基础规则来源：
+  - [1Hosts (Lite)](https://github.com/badmojr/1Hosts) — Mozilla Public License 2.0；许可证全文见 `licenses/LICENSE-1Hosts.txt`。
+  - [AdAway default blocklist](https://adaway.org/hosts.txt) — Creative Commons Attribution 3.0；许可证全文见 `licenses/LICENSE-AdAway.txt`。
+- 规则在运行时从 `sources.txt` 中配置的地址下载；`assets/` 保留了构建时使用的快照。若再分发本模块，请保留上述署名与许可证。
+- 图标由用户提供的图片生成：裁剪、去白底透明化后用于 Android 自适应/传统启动图标与文档预览。

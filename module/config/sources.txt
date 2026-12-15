@@ -1,0 +1,5 @@
+# NoAd hosts 规则源。每行一个源；同一行可用 | 或空格分隔多个镜像，按顺序尝试。
+# 只有未被 # 注释的行会用于“立即更新规则/自动更新”。
+# 初始内置规则库为下列两个列表在构建时的快照；修改后请在 App 中手动更新。
+https://adaway.org/hosts.txt
+https://fastly.jsdelivr.net/gh/badmojr/1Hosts@master/Lite/hosts.txt|https://raw.githubusercontent.com/badmojr/1Hosts/master/Lite/hosts.txt

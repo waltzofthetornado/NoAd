@@ -1,0 +1,6 @@
+# NoAd 自定义 Hosts 规则（会与基础规则、远程规则合并去重）
+# 每行一条，支持：
+#   0.0.0.0 ads.example.com
+#   ads.example.com
+#   ||ads.example.com^
+# 可在此文件或 App 的“规则管理”中修改。

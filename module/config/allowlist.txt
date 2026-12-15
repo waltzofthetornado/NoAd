@@ -1,0 +1,24 @@
+# NoAd 域名白名单：这里的域名及其所有子域名在 Hosts、DNS、HTTPS 中全部放行。
+# 每行一个域名，支持通配前缀（*.example.com 等同于 example.com）与 @@||example.com^ 写法。
+# 可以在此文件或 App 的“规则管理”中修改。
+# --- 系统连通性 / 时间同步 ---
+connectivitycheck.gstatic.com
+connectivitycheck.android.com
+captive.apple.com
+time.android.com
+time.apple.com
+time.windows.com
+ntp.aliyun.com
+# --- Google 推送 / Play 服务 ---
+android.clients.google.com
+play.googleapis.com
+mtalk.google.com
+# --- Apple 推送 ---
+push.apple.com
+# --- 规则更新源，避免更新通道被误拦截 ---
+github.com
+githubusercontent.com
+raw.githubusercontent.com
+fastly.jsdelivr.net
+cdn.jsdelivr.net
+adaway.org

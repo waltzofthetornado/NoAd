@@ -1,0 +1,2 @@
+# 不扫描这些包的广告缓存。每行一个包名，支持 * 通配（例如 com.vendor.*）。
+# 内置还会跳过 android、SystemUI、电话、设置、蓝牙、NFC、权限控制器、providers 和 com.noad.app。

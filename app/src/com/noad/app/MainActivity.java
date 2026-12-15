@@ -1,0 +1,789 @@
+package com.noad.app;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.text.format.Formatter;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.NumberFormat;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+
+/** Main NoAd settings screen. UI is built in code and follows iOS grouped-list conventions. */
+public class MainActivity extends Activity {
+    private static final int REQ_RULES = 41;
+
+    private FrameLayout root;
+    private ScrollView scrollView;
+    private LinearLayout content;
+    private ImageView refreshButton;
+
+    private StatusModel status;
+    private String loadError;
+    private boolean loadingStatus;
+    private boolean actionBusy;
+    private boolean hasResumed;
+    private Dialog activeProgress;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        Ui.applySystemBars(this);
+        buildRoot();
+        reloadStatus(false);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Ui.applySystemBars(this);
+        if (hasResumed && !actionBusy) {
+            reloadStatus(false);
+        }
+        hasResumed = true;
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        dismissProgress();
+        super.onDestroy();
+    }
+
+    private void buildRoot() {
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Ui.color(this, R.color.bg));
+        scrollView = new ScrollView(this);
+        scrollView.setFillViewport(true);
+        scrollView.setClipToPadding(false);
+        scrollView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scrollView.setBackgroundColor(Ui.color(this, R.color.bg));
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 30));
+        scrollView.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scrollView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+    }
+
+    private boolean canModify() {
+        return status != null && status.moduleFound && status.daemonRunning && !actionBusy && !loadingStatus;
+    }
+
+    private boolean canMaintain() {
+        return status != null && status.moduleFound && !actionBusy && !loadingStatus;
+    }
+
+    private void reloadStatus(final boolean unlockAfter) {
+        if (isFinishing() || isDestroyed()) return;
+        if (loadingStatus) {
+            handler.postDelayed(() -> reloadStatus(unlockAfter), 400);
+            return;
+        }
+        loadingStatus = true;
+        render();
+        NoadModule.fetchStatus((json, error) -> {
+            if (isFinishing() || isDestroyed()) return;
+            loadingStatus = false;
+            if (unlockAfter) actionBusy = false;
+            if (json != null) {
+                status = StatusModel.parse(json);
+                loadError = null;
+                render();
+                return;
+            }
+            if (status == null) {
+                loadError = error == null ? "未知错误" : error;
+                render();
+                return;
+            }
+            render();
+            IosDialog.showAlert(this, "刷新状态失败", error == null ? "未知错误" : error, "好", null);
+        });
+    }
+
+    private void render() {
+        int scrollY = scrollView.getScrollY();
+        content.removeAllViews();
+        addHeader();
+        if (status == null) {
+            if (loadingStatus) addLoadingCard();
+            else addErrorCard();
+        } else {
+            addHero();
+            addWarnings();
+            addProtectionSection();
+            addMaintenanceSection();
+            addStatsSection();
+            addAbout();
+            addFooter();
+        }
+        scrollView.post(() -> {
+            if (scrollView != null) scrollView.scrollTo(0, scrollY);
+        });
+    }
+
+    private void addHeader() {
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 2));
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView title = Ui.text(this, "NoAd", 34f, R.color.label, Ui.bold(this));
+        title.setLetterSpacing(-0.015f);
+        titles.addView(title);
+        TextView sub = Ui.text(this, "干净浏览，安静使用", 13f, R.color.secondary, Ui.regular(this));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(this, 3);
+        sub.setLayoutParams(slp);
+        titles.addView(sub);
+        header.addView(titles);
+
+        refreshButton = new ImageView(this);
+        refreshButton.setImageResource(R.drawable.ic_refresh);
+        refreshButton.setImageTintList(ColorStateList.valueOf(Ui.color(this, R.color.blue)));
+        int size = Ui.dp(this, 38);
+        refreshButton.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        refreshButton.setPadding(Ui.dp(this, 9), Ui.dp(this, 9), Ui.dp(this, 9), Ui.dp(this, 9));
+        refreshButton.setBackground(Ui.rounded(this, Ui.color(this, R.color.fill), 19));
+        refreshButton.setContentDescription("刷新状态");
+        refreshButton.setClickable(true);
+        refreshButton.setFocusable(true);
+        boolean available = !loadingStatus && !actionBusy;
+        refreshButton.setAlpha(available ? 1f : 0.3f);
+        refreshButton.setOnClickListener(v -> {
+            if (!loadingStatus && !actionBusy) reloadStatus(false);
+        });
+        header.addView(refreshButton);
+
+        content.addView(header);
+    }
+
+    private void addLoadingCard() {
+        LinearLayout card = Ui.card(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 18);
+        card.setLayoutParams(lp);
+        card.setGravity(Gravity.CENTER);
+        card.setPadding(Ui.dp(this, 20), Ui.dp(this, 28), Ui.dp(this, 20), Ui.dp(this, 24));
+
+        android.widget.ProgressBar bar = new android.widget.ProgressBar(this);
+        bar.setIndeterminate(true);
+        bar.setIndeterminateTintList(ColorStateList.valueOf(Ui.color(this, R.color.blue)));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32));
+        blp.gravity = Gravity.CENTER_HORIZONTAL;
+        card.addView(bar, blp);
+
+        TextView tv = Ui.text(this, "正在连接 NoAd…", 14f, R.color.secondary, Ui.regular(this));
+        tv.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = Ui.dp(this, 12);
+        tlp.gravity = Gravity.CENTER_HORIZONTAL;
+        card.addView(tv, tlp);
+        content.addView(card);
+    }
+
+    private void addErrorCard() {
+        LinearLayout card = Ui.card(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 18);
+        card.setLayoutParams(lp);
+        card.setPadding(Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 20));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        View tile = Ui.iconTile(this, R.drawable.ic_warning, R.color.orange);
+        top.addView(tile);
+        TextView title = Ui.text(this, "无法连接到 NoAd", 18f, R.color.label, Ui.semibold(this));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.leftMargin = Ui.dp(this, 12);
+        title.setLayoutParams(tlp);
+        top.addView(title);
+        card.addView(top);
+
+        TextView body = Ui.text(this, loadError == null ? "请确认已安装 NoAd Magisk 模块并授予 Root 权限。" : loadError,
+                13.5f, R.color.secondary, Ui.regular(this));
+        body.setLineSpacing(Ui.dp(this, 2.5f), 1f);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = Ui.dp(this, 12);
+        body.setLayoutParams(blp);
+        card.addView(body);
+
+        TextView retry = Ui.filledButton(this, "重试", v -> {
+            if (!actionBusy) reloadStatus(false);
+        });
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = Ui.dp(this, 18);
+        retry.setLayoutParams(rlp);
+        card.addView(retry);
+        content.addView(card);
+    }
+
+    private void addHero() {
+        boolean enabled = status.config.enabled;
+        boolean active = enabled && status.moduleFound && status.daemonRunning;
+        int start = Ui.color(this, active ? R.color.hero_start : R.color.hero_off_start);
+        int end = Ui.color(this, active ? R.color.hero_end : R.color.hero_off_end);
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.VERTICAL);
+        hero.setBackground(Ui.gradient(this, start, end, 22));
+        hero.setClipToOutline(true);
+        hero.setPadding(Ui.dp(this, 20), Ui.dp(this, 19), Ui.dp(this, 18), Ui.dp(this, 17));
+        hero.setMinimumHeight(Ui.dp(this, 148));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.topMargin = Ui.dp(this, 18);
+        hero.setLayoutParams(hlp);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+
+        FrameLayout badge = new FrameLayout(this);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(Color.argb(56, 255, 255, 255));
+        badge.setBackground(circle);
+        badge.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+        ImageView shield = Ui.iconView(this, R.drawable.ic_shield, Color.WHITE, 40);
+        shield.setPadding(Ui.dp(this, 9), Ui.dp(this, 9), Ui.dp(this, 9), Ui.dp(this, 9));
+        badge.addView(shield, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        top.addView(badge);
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.leftMargin = Ui.dp(this, 10);
+        titles.setLayoutParams(tlp);
+
+        TextView title = Ui.text(this, active ? "保护已开启" : "保护已暂停", 22f, R.color.white, Ui.bold(this));
+        titles.addView(title);
+        String heroSub;
+        if (!status.moduleFound) heroSub = "NoAd 模块不可用";
+        else if (!status.daemonRunning) heroSub = "后台服务未运行";
+        else if (!enabled) heroSub = "所有广告过滤已暂停";
+        else if (!status.runtimeErrors().isEmpty()) heroSub = "部分防护异常，请查看下方提示";
+        else heroSub = "正在过滤广告与追踪器";
+        TextView sub = Ui.text(this, heroSub, 12.5f, R.color.hero_subtitle, Ui.regular(this));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(this, 3);
+        sub.setLayoutParams(slp);
+        titles.addView(sub);
+        top.addView(titles);
+
+        final IosSwitch master = new IosSwitch(this);
+        master.setChecked(enabled, false);
+        master.setContentDescription("保护总开关");
+        master.setEnabled(canModify());
+        if (!canModify()) master.setAlpha(0.6f);
+        master.setOnCheckedChangeListener((view, checked) -> requestConfig("enabled", checked ? "1" : "0"));
+        top.addView(master);
+        hero.addView(top);
+
+        TextView summary = Ui.text(this, heroSummary(), 12.5f, R.color.hero_subtitle, Ui.regular(this));
+        summary.setSingleLine(true);
+        summary.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams smlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        smlp.topMargin = Ui.dp(this, 15);
+        summary.setLayoutParams(smlp);
+        hero.addView(summary);
+
+        content.addView(hero);
+    }
+
+    private String heroSummary() {
+        if (!status.moduleFound) return "请通过 Magisk 安装并重启设备";
+        if (!status.daemonRunning) return "请重启设备以启动后台服务";
+        if (!status.config.enabled) return "配置已保留，开启后自动恢复";
+        return "已加载 " + number(status.hosts.count) + " 个域名 · " + status.activeFeatureCount() + " 项防护";
+    }
+
+    private void addWarnings() {
+        if (!status.moduleFound) {
+            addWarningCard("未检测到 NoAd 模块",
+                    "请确认已在 Magisk 中安装 NoAd 模块并重启。若刚安装，请先重启设备后再打开本应用。");
+            return;
+        }
+        if (!status.daemonRunning) {
+            addWarningCard("后台服务未运行",
+                    "NoAd 需要开机服务来应用 hosts/DNS/HTTPS 与定时清理。请重启设备；如果问题持续，请在 Magisk 中确认模块已启用。");
+        }
+        String errors = status.runtimeErrors();
+        if (!errors.isEmpty()) {
+            addWarningCard("部分防护异常", errors);
+        }
+    }
+
+    private void addWarningCard(String titleText, String bodyText) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.rounded(this, Ui.color(this, R.color.error_card), 16));
+        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 14);
+        card.setLayoutParams(lp);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        View tile = Ui.iconTile(this, R.drawable.ic_warning, R.color.orange);
+        top.addView(tile);
+        TextView title = Ui.text(this, titleText, 15.5f, R.color.label, Ui.semibold(this));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.leftMargin = Ui.dp(this, 10);
+        title.setLayoutParams(tlp);
+        top.addView(title);
+        card.addView(top);
+
+        TextView body = Ui.text(this, bodyText, 12.5f, R.color.secondary, Ui.regular(this));
+        body.setLineSpacing(Ui.dp(this, 2f), 1f);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = Ui.dp(this, 8);
+        body.setLayoutParams(blp);
+        card.addView(body);
+        content.addView(card);
+    }
+
+    private IosSwitch makeSwitch(boolean checked, boolean enabled, IosSwitch.OnCheckedChangeListener listener) {
+        IosSwitch sw = new IosSwitch(this);
+        sw.setChecked(checked, false);
+        sw.setEnabled(enabled);
+        sw.setOnCheckedChangeListener(listener);
+        return sw;
+    }
+
+    private void addProtectionSection() {
+        content.addView(Ui.sectionLabel(this, "防护"));
+        LinearLayout card = Ui.card(this);
+        boolean modify = canModify();
+
+        // Hosts
+        IosSwitch hostsSwitch = makeSwitch(status.config.hostsEnabled, modify,
+                (v, checked) -> requestConfig("hosts_enabled", checked ? "1" : "0"));
+        hostsSwitch.setContentDescription("Hosts 规则开关");
+        String hostsSub;
+        if (!status.config.hostsEnabled) hostsSub = "已关闭";
+        else if (!status.config.enabled) hostsSub = "已配置 · 全局保护已暂停";
+        else if (status.hosts.count == 0) hostsSub = "规则尚未加载";
+        else hostsSub = "已加载 " + number(status.hosts.count) + " 条 · 更新于 " + relativeTime(status.hosts.lastUpdateUnix);
+        addRow(card, Ui.row(this, R.drawable.ic_shield, R.color.orange, "Hosts 规则", hostsSub,
+                hostsSwitch, false, modify, null), true);
+
+        // DNS
+        IosSwitch dnsSwitch = makeSwitch(status.config.dnsEnabled, modify,
+                (v, checked) -> requestConfig("dns_enabled", checked ? "1" : "0"));
+        dnsSwitch.setContentDescription("DNS 过滤开关");
+        addRow(card, Ui.row(this, R.drawable.ic_globe, R.color.blue, "DNS 过滤", dnsSubtitle(),
+                dnsSwitch, false, modify, null), false);
+
+        // HTTPS (tapping the text opens the three-state chooser)
+        IosSwitch httpsSwitch = makeSwitch(status.httpsModeEnabled(), modify, (v, checked) -> {
+            if (checked) requestConfig("https_mode", "sni");
+            else requestConfig("https_mode", "off");
+        });
+        httpsSwitch.setContentDescription("HTTPS 过滤开关");
+        View httpsRow = Ui.row(this, R.drawable.ic_lock, R.color.green, "HTTPS 过滤", httpsSubtitle(),
+                httpsSwitch, true, modify, v -> showHttpsChooser());
+        addRow(card, httpsRow, false);
+
+        // Ad cache cleanup
+        IosSwitch cleanupSwitch = makeSwitch(status.config.cleanupEnabled, modify,
+                (v, checked) -> requestConfig("cleanup_enabled", checked ? "1" : "0"));
+        cleanupSwitch.setContentDescription("广告缓存定时清理开关");
+        addRow(card, Ui.row(this, R.drawable.ic_clean, R.color.teal, "广告缓存清理", cleanupSubtitle(),
+                cleanupSwitch, false, modify, null), false);
+
+        content.addView(card);
+    }
+
+    private void addRow(LinearLayout card, View row, boolean first) {
+        Ui.addRow(card, row, first);
+    }
+
+    private String dnsSubtitle() {
+        if (!status.config.dnsEnabled) return "已关闭";
+        if (!status.moduleFound || !status.daemonRunning) return "已配置 · 等待后台服务";
+        if (!status.config.enabled) return "已配置 · 全局保护已暂停";
+        if (status.runtime.dnsActive) {
+            if (!status.runtime.firewallOk) return "本地 DNS 已启动 · 防火墙重定向异常";
+            return "运行中 · 今日拦截 " + number(status.stats.dnsBlocked) + " 次";
+        }
+        if (!status.runtime.dnsError.isEmpty()) return shorten(status.runtime.dnsError, 56);
+        return "已启用 · 等待生效";
+    }
+
+    private String httpsSubtitle() {
+        String mode = status.config.httpsMode;
+        if (mode == null) mode = "off";
+        if ("off".equals(mode)) return "已关闭 · 不解密、不检查 HTTPS";
+        String modeName = modeName(mode);
+        if (!status.moduleFound || !status.daemonRunning) return "已配置：" + modeName + " · 等待后台服务";
+        if (!status.config.enabled) return "已配置：" + modeName + " · 全局保护已暂停";
+        if ("mitm".equals(mode)) {
+            if ("mitm".equals(status.runtime.httpsModeEffective) && status.runtime.httpsActive) {
+                if (!status.runtime.firewallOk) return "解密过滤已启动 · 防火墙重定向异常";
+                return "解密过滤 · 已检查 " + number(status.stats.httpsInspected) + " 个 TLS 连接";
+            }
+            if (!status.runtime.httpsError.isEmpty()) return shorten(status.runtime.httpsError, 58);
+            return "解密过滤 · 等待生效";
+        }
+        if ("sni".equals(status.runtime.httpsModeEffective) && status.runtime.httpsActive) {
+            if (!status.runtime.firewallOk) return "域名拦截已启动 · 防火墙重定向异常";
+            return "域名拦截（不解密）· 今日拦截 " + number(status.stats.httpsBlocked) + " 次";
+        }
+        if (!status.runtime.httpsError.isEmpty()) return shorten(status.runtime.httpsError, 58);
+        return "域名拦截 · 等待生效";
+    }
+
+    private static String modeName(String mode) {
+        if ("mitm".equals(mode)) return "解密过滤";
+        if ("sni".equals(mode)) return "域名拦截";
+        return "已关闭";
+    }
+
+    private String cleanupSubtitle() {
+        if (!status.config.cleanupEnabled) return "已关闭";
+        String base = "每 " + status.config.cleanupIntervalHours + " 小时";
+        if (!status.config.enabled) return base + " · 全局保护已暂停";
+        if (status.cleanup.lastCleanupUnix <= 0) return base + " · 尚未清理";
+        return base + " · 上次 " + relativeTime(status.cleanup.lastCleanupUnix)
+                + " · 释放 " + bytes(status.cleanup.lastFreedBytes);
+    }
+
+    private void addMaintenanceSection() {
+        content.addView(Ui.sectionLabel(this, "维护"));
+        LinearLayout card = Ui.card(this);
+        boolean maintain = canMaintain();
+
+        addRow(card, Ui.row(this, R.drawable.ic_rules, R.color.purple, "规则管理",
+                "编辑 Hosts、白名单、URL 规则与解密绕过", null, true, maintain,
+                v -> {
+                    if (!canMaintain()) return;
+                    startActivityForResult(new Intent(this, RulesActivity.class), REQ_RULES);
+                }), true);
+
+        String updateSub = status.hosts.lastUpdateUnix > 0
+                ? "从 sources.txt 更新 · 上次 " + relativeTime(status.hosts.lastUpdateUnix)
+                : "从 sources.txt 下载并合并规则";
+        addRow(card, Ui.row(this, R.drawable.ic_refresh, R.color.blue, "立即更新 Hosts 规则", updateSub,
+                null, true, maintain, v -> updateHosts()), false);
+
+        addRow(card, Ui.row(this, R.drawable.ic_clean, R.color.teal, "立即清理广告缓存",
+                "扫描应用缓存中的广告 SDK 目录", null, true, maintain, v -> cleanNow()), false);
+
+        addRow(card, Ui.row(this, R.drawable.ic_download, R.color.indigo, "导出 CA 证书",
+                "保存到 Download/NoAd-CA.crt", null, true, maintain, v -> exportCA()), false);
+
+        String caSub;
+        if (!status.ca.exists) caSub = "证书尚未生成";
+        else caSub = "系统信任：" + (status.ca.trusted ? "是" : "否（重启后生效）")
+                + " · 有效期至 " + date(status.ca.notAfter);
+        addRow(card, Ui.row(this, R.drawable.ic_lock, status.ca.trusted ? R.color.green : R.color.orange,
+                "NoAd Root CA", caSub, null, false, true, null), false);
+
+        content.addView(card);
+    }
+
+    private void addStatsSection() {
+        content.addView(Ui.sectionLabel(this, "今日统计"));
+        LinearLayout card = Ui.card(this);
+        addStat(card, "DNS 拦截", number(status.stats.dnsBlocked), true);
+        addStat(card, "HTTPS 拦截", number(status.stats.httpsBlocked), false);
+        if (status.stats.httpBlocked > 0) {
+            addStat(card, "HTTP 拦截", number(status.stats.httpBlocked), false);
+        }
+        addStat(card, "解密检查", number(status.stats.httpsInspected), false);
+        addStat(card, "累计释放缓存", bytes(status.cleanup.totalFreedBytes), false);
+        content.addView(card);
+    }
+
+    private void addStat(LinearLayout card, String title, String value, boolean first) {
+        if (!first) {
+            View line = new View(this);
+            line.setBackgroundColor(Ui.color(this, R.color.separator));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.5f)));
+            lp.leftMargin = Ui.dp(this, 16);
+            line.setLayoutParams(lp);
+            card.addView(line);
+        }
+        card.addView(Ui.statRow(this, title, value));
+    }
+
+    private void addAbout() {
+        content.addView(Ui.sectionLabel(this, "关于"));
+        LinearLayout card = Ui.card(this);
+        String version = status.moduleVersion == null || status.moduleVersion.isEmpty() ? "" : " " + status.moduleVersion;
+        addRow(card, Ui.row(this, R.drawable.ic_info, R.color.blue, "NoAd" + version,
+                "Magisk 模块 · Hosts / DNS / TLS 过滤 · 广告缓存清理", null, false, true, null), true);
+        content.addView(card);
+    }
+
+    private void addFooter() {
+        TextView footer = Ui.text(this,
+                "NoAd 不上传任何数据。规则更新只会访问 sources.txt 中列出的主机。\n"
+                        + "启用 HTTPS 解密前请阅读规则管理中的说明，部分应用可能因证书固定而无法联网。",
+                12f, R.color.tertiary, Ui.regular(this));
+        footer.setGravity(Gravity.CENTER);
+        footer.setLineSpacing(Ui.dp(this, 2f), 1f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 24);
+        lp.leftMargin = Ui.dp(this, 8);
+        lp.rightMargin = Ui.dp(this, 8);
+        footer.setLayoutParams(lp);
+        content.addView(footer);
+    }
+
+    // ---------------------------------------------------------------------
+    // Actions
+
+    private void applyConfigToModel(String key, String value) {
+        switch (key) {
+            case "enabled": status.config.enabled = "1".equals(value); break;
+            case "hosts_enabled": status.config.hostsEnabled = "1".equals(value); break;
+            case "dns_enabled": status.config.dnsEnabled = "1".equals(value); break;
+            case "https_mode": status.config.httpsMode = value; break;
+            case "cleanup_enabled": status.config.cleanupEnabled = "1".equals(value); break;
+            default: break;
+        }
+    }
+
+    private void requestConfig(String key, String value) {
+        if (!canModify()) return;
+        actionBusy = true;
+        applyConfigToModel(key, value);
+        render();
+        NoadModule.setConfig(key, value, (json, error) -> {
+            if (isFinishing() || isDestroyed()) return;
+            boolean ok = error == null && json != null && json.optBoolean("ok", false);
+            if (ok) {
+                handler.postDelayed(() -> reloadStatus(true), 850);
+                return;
+            }
+            actionBusy = false;
+            String msg = error != null ? error
+                    : (json != null ? json.optString("error", "设置失败") : "设置失败");
+            render();
+            IosDialog.showAlert(this, "设置失败", msg, "好", () -> {
+                if (!isFinishing()) reloadStatus(false);
+            });
+        });
+    }
+
+    private void showHttpsChooser() {
+        if (!canModify()) return;
+        final String[] options = new String[]{"关闭", "域名拦截（推荐）", "解密过滤（实验性）"};
+        int selected = "off".equals(status.config.httpsMode) ? 0
+                : ("mitm".equals(status.config.httpsMode) ? 2 : 1);
+        IosDialog.showActionSheet(this, "HTTPS 过滤",
+                "域名拦截只读取 TLS SNI，不解密流量。解密过滤会检查 HTTPS 请求 URL，但可能影响使用证书固定的应用。",
+                options, selected, index -> {
+                    if (index == -1 || index == selected) return;
+                    if (index == 0) {
+                        requestConfig("https_mode", "off");
+                    } else if (index == 1) {
+                        requestConfig("https_mode", "sni");
+                    } else {
+                        String extra = (status.ca.exists && status.ca.trusted) ? ""
+                                : "\n\n当前 CA 尚未被系统信任：启用后需要重启设备，在生效前会自动保持域名拦截。";
+                        IosDialog.showConfirm(this, "启用解密过滤？",
+                                "NoAd 会使用本机 Root CA 终止 HTTPS 连接，并按 URL 规则检查请求。"
+                                        + "使用证书固定的应用（部分银行、支付、Google 服务等）可能无法联网；"
+                                        + "可以稍后在“规则管理”的“解密绕过”中排除域名，或关闭解密过滤。" + extra,
+                                "启用", "取消", false, () -> requestConfig("https_mode", "mitm"));
+                    }
+                });
+    }
+
+    private void beginLongAction(String message) {
+        actionBusy = true;
+        dismissProgress();
+        activeProgress = IosDialog.showProgress(this, message);
+    }
+
+    private void endLongAction() {
+        dismissProgress();
+        actionBusy = false;
+    }
+
+    private void dismissProgress() {
+        if (activeProgress != null) {
+            try {
+                activeProgress.dismiss();
+            } catch (RuntimeException ignored) {
+            }
+            activeProgress = null;
+        }
+    }
+
+    private String jsonError(JSONObject json, String fallback) {
+        if (json != null) {
+            String e = json.optString("error", "");
+            if (!e.isEmpty()) return e;
+        }
+        return fallback;
+    }
+
+    private void updateHosts() {
+        if (!canMaintain()) return;
+        beginLongAction("正在下载并合并规则…");
+        NoadModule.updateHosts((json, error) -> {
+            if (isFinishing() || isDestroyed()) return;
+            endLongAction();
+            String title;
+            String msg;
+            if (error != null || json == null || !json.optBoolean("ok", false)) {
+                title = "规则更新失败";
+                msg = error != null ? error : jsonError(json, "未知错误");
+            } else {
+                title = "规则更新完成";
+                int domains = json.optInt("domains", 0);
+                int failed = json.optInt("sources_failed", 0);
+                msg = "共 " + number(domains) + " 个域名。";
+                if (failed > 0) {
+                    JSONArray failures = json.optJSONArray("failed_sources");
+                    msg += "\n有 " + failed + " 个规则源暂时不可用，已保留缓存中的旧规则。";
+                    if (failures != null && failures.length() > 0) {
+                        msg += "\n" + shorten(failures.optString(0, ""), 120);
+                    }
+                }
+            }
+            IosDialog.showAlert(this, title, msg, "好", () -> {
+                if (!isFinishing()) reloadStatus(false);
+            });
+        });
+    }
+
+    private void cleanNow() {
+        if (!canMaintain()) return;
+        beginLongAction("正在扫描广告 SDK 缓存…");
+        NoadModule.cleanNow((json, error) -> {
+            if (isFinishing() || isDestroyed()) return;
+            endLongAction();
+            String title;
+            String msg;
+            if (error != null || json == null || !json.optBoolean("ok", false)) {
+                title = "清理失败";
+                msg = error != null ? error : jsonError(json, "未知错误");
+            } else {
+                title = "广告缓存清理完成";
+                msg = json.optString("human", "清理完成。");
+                int packages = json.optInt("packages_touched", 0);
+                if (packages > 0) msg += "\n涉及 " + packages + " 个应用。";
+            }
+            IosDialog.showAlert(this, title, msg, "好", () -> {
+                if (!isFinishing()) reloadStatus(false);
+            });
+        });
+    }
+
+    private void exportCA() {
+        if (!canMaintain()) return;
+        beginLongAction("正在导出 CA 证书…");
+        NoadModule.exportCA((json, error) -> {
+            if (isFinishing() || isDestroyed()) return;
+            endLongAction();
+            String title;
+            String msg;
+            if (error != null || json == null || !json.optBoolean("ok", false)) {
+                title = "导出失败";
+                msg = error != null ? error : jsonError(json, "未知错误");
+            } else {
+                title = "CA 证书已导出";
+                msg = "已保存到：\n" + json.optString("path", "/sdcard/Download/NoAd-CA.crt")
+                        + "\n\n请妥善保管此文件。任何安装并信任它的设备都应视为可被解密 HTTPS。";
+            }
+            IosDialog.showAlert(this, title, msg, "好", null);
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_RULES && !actionBusy) {
+            reloadStatus(false);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Formatting helpers
+
+    private static String number(long value) {
+        return NumberFormat.getIntegerInstance(Locale.CHINA).format(value);
+    }
+
+    private static String relativeTime(long unixSeconds) {
+        if (unixSeconds <= 0) return "从未更新";
+        long now = System.currentTimeMillis() / 1000L;
+        long diff = Math.max(0, now - unixSeconds);
+        if (diff < 60) return "刚刚";
+        if (diff < 3600) return TimeUnit.SECONDS.toMinutes(diff) + " 分钟前";
+        if (diff < 86400) return TimeUnit.SECONDS.toHours(diff) + " 小时前";
+        if (diff < 7 * 86400) return TimeUnit.SECONDS.toDays(diff) + " 天前";
+        return date(unixSeconds);
+    }
+
+    private static String date(long unixSeconds) {
+        if (unixSeconds <= 0) return "未知";
+        try {
+            return new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date(unixSeconds * 1000L));
+        } catch (RuntimeException e) {
+            return "未知";
+        }
+    }
+
+    private static String shorten(String s, int max) {
+        if (s == null) return "";
+        s = s.replace('\n', ' ');
+        if (s.length() <= max) return s;
+        return s.substring(0, Math.max(0, max - 1)) + "…";
+    }
+
+    private String bytes(long n) {
+        if (n <= 0) return "0 B";
+        return Formatter.formatShortFileSize(this, n);
+    }
+}
