@@ -156,8 +156,8 @@ public class SubscriptionsActivity extends Activity {
         content.removeAllViews();
 
         TextView note = Ui.text(this,
-                "外部规则集会在更新 Hosts 规则时下载并合并。每个规则集可以填写多个镜像地址，任意一个地址可用即可。"
-                        + "保存或启停规则集后，请点击下方按钮立即更新 Hosts；更新失败时会保留上次缓存的远程规则。"
+                "外部规则集按规则集分别缓存；删除或停用后会立即从已挂载的 Hosts 中移除对应规则。"
+                        + "新增或更换订阅地址后，请点击下方按钮立即更新 Hosts 下载规则；更新失败时会保留上次缓存的远程规则。"
                         + "「常用规则集」由第三方公开维护，可一键添加，添加后仍可点击编辑镜像地址。",
                 12.5f, R.color.secondary, Ui.regular(this));
         note.setLineSpacing(Ui.dp(this, 2f), 1f);
@@ -273,7 +273,7 @@ public class SubscriptionsActivity extends Activity {
 
         setBusy(true);
         dismissProgress();
-        activeProgress = IosDialog.showProgress(this, "正在保存订阅…");
+        activeProgress = IosDialog.showProgress(this, "正在应用订阅更改…");
         NoadModule.saveSubscriptions(this, payload, (json, error) -> {
             if (isFinishing() || isDestroyed()) return;
             dismissProgress();

@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	Version          = "1.0.8"
+	Version          = "1.0.9"
 	DefaultDataDir   = "/data/adb/noad"
 	DefaultModuleDir = "/data/adb/modules/noad"
 
@@ -58,6 +58,7 @@ func ensureDirs(dataDir string) error {
 		filepath.Join(dataDir, "run"),
 		filepath.Join(dataDir, "log"),
 		filepath.Join(dataDir, "ca-store"),
+		filepath.Join(dataDir, "source-cache"),
 	}
 	for _, d := range dirs {
 		if err := os.MkdirAll(d, 0755); err != nil {

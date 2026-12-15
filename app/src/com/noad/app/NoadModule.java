@@ -179,7 +179,7 @@ final class NoadModule {
             JSONObject payload = new JSONObject();
             payload.put("subscriptions", subscriptions == null ? new JSONArray() : subscriptions);
             writeText(file, payload.toString());
-            runCtl("subscriptions-set", new String[]{file.getAbsolutePath()}, 120, callback);
+            runCtl("subscriptions-set", new String[]{file.getAbsolutePath()}, 300, callback);
         } catch (Exception e) {
             callback.onJson(null, "写入临时订阅文件失败：" + e.getMessage());
         }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -170,9 +172,19 @@ func renderSubscriptions(subs []Subscription) []byte {
 	return []byte(b.String())
 }
 
+const sourceMigrationTimeout = 60 * time.Second
+
 // SaveSubscriptions validates and atomically writes both subscriptions.json and
 // the runtime sources.txt. It holds the same hosts lock as a rule build so a
 // daemon auto-update cannot read a source list that is being replaced.
+//
+// Deleting or disabling a rule set must also remove its rules from the mounted
+// hosts file. Per-source caches make that possible without a download after the
+// one-time legacy migration. If the old aggregate cache is still in use, this
+// function performs a bounded refresh of the remaining enabled rule sets and
+// retires the aggregate snapshot, so rules from a deleted rule set cannot stay
+// behind. When all remaining downloads fail, the unattributed aggregate is still
+// retired; the next successful update repopulates the remaining caches.
 func SaveSubscriptions(dataDir string, subs []Subscription) ([]Subscription, error) {
 	normalized, err := normalizeSubscriptions(subs)
 	if err != nil {
@@ -182,6 +194,18 @@ func SaveSubscriptions(dataDir string, subs []Subscription) ([]Subscription, err
 		normalized = []Subscription{}
 	}
 	err = withFileLock(dataFile(dataDir, filepath.Join("state", "hosts.lock")), func() error {
+		oldGroups, _ := readSourceGroups(dataDir)
+		oldEnabledKeys := sourceGroupCacheKeys(oldGroups)
+		oldSubs, oldErr := LoadSubscriptions(dataDir)
+		oldAnyKeys := validSourceCacheKeys(oldSubs)
+		if oldErr != nil {
+			appendLog(dataDir, "hosts.log", "读取旧规则集列表失败: %v", oldErr)
+			oldAnyKeys = make(map[string]struct{}, len(oldEnabledKeys))
+			for k := range oldEnabledKeys {
+				oldAnyKeys[k] = struct{}{}
+			}
+		}
+
 		if err := writeJSONAtomic(
 			subscriptionsPath(dataDir),
 			subscriptionStore{Subscriptions: normalized},
@@ -195,6 +219,52 @@ func SaveSubscriptions(dataDir string, subs []Subscription) ([]Subscription, err
 			0600,
 		); err != nil {
 			return fmt.Errorf("写入 sources.txt 失败: %w", err)
+		}
+
+		newGroups := enabledSubscriptionGroups(normalized)
+		newEnabledKeys := sourceGroupCacheKeys(newGroups)
+		newAnyKeys := validSourceCacheKeys(normalized)
+		removedAny := sourceCacheKeysRemoved(oldAnyKeys, newAnyKeys)
+		removedEnabled := sourceCacheKeysRemoved(oldEnabledKeys, newEnabledKeys)
+		enabledChanged := !sourceCacheKeySetsEqual(oldEnabledKeys, newEnabledKeys)
+
+		if err := cleanupSourceCaches(dataDir, newAnyKeys); err != nil {
+			// Stale cache files are not part of the active union, so this is
+			// safe to defer. Never fail the save because of cleanup I/O.
+			appendLog(dataDir, "hosts.log", "清理规则集缓存失败: %v", err)
+		}
+
+		cacheReady := sourceCacheReady(dataDir)
+		if !cacheReady && hasLegacyRemoteCache(dataDir) && (removedAny || removedEnabled) {
+			// One-time migration from the old aggregate hosts.remote cache.
+			if len(newGroups) > 0 {
+				ctx, cancel := context.WithTimeout(context.Background(), sourceMigrationTimeout)
+				refresh, refreshErr := refreshSourceCachesLocked(ctx, dataDir)
+				cancel()
+				if refreshErr != nil {
+					appendLog(dataDir, "hosts.log", "迁移规则集缓存失败: %v", refreshErr)
+				} else {
+					appendLog(dataDir, "hosts.log", "迁移规则集缓存: 成功 %d/%d 个规则集", refresh.SourcesOK, refresh.SourcesTotal)
+				}
+			}
+			if err := markSourceCacheReady(dataDir); err != nil {
+				return fmt.Errorf("写入规则集缓存状态失败: %w", err)
+			}
+			appendLog(dataDir, "hosts.log", "已停用旧版聚合规则缓存，重新按规则集缓存重建 Hosts")
+			if _, err := buildHostsLocked(dataDir, false); err != nil {
+				return fmt.Errorf("重建 Hosts 失败: %w", err)
+			}
+			return nil
+		}
+
+		// With source caches established, any enabled-set change can be applied
+		// immediately from the per-rule-set caches. Newly added rule sets simply
+		// have no cache until the next update.
+		if cacheReady && enabledChanged {
+			if _, err := buildHostsLocked(dataDir, false); err != nil {
+				return fmt.Errorf("重建 Hosts 失败: %w", err)
+			}
+			appendLog(dataDir, "hosts.log", "规则集启用状态变化，已从本地缓存重建 Hosts")
 		}
 		return nil
 	})

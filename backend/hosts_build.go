@@ -79,6 +79,80 @@ func BuildHosts(dataDir string, fetch bool) (HostsBuildResult, error) {
 	return result, err
 }
 
+const sourceFetchTimeout = 90 * time.Second
+
+// refreshSourceCachesLocked downloads every enabled rule-set group, updating
+// one cache file per group. A failed group keeps its previous cache (when one
+// exists), so a temporary mirror failure does not lose protection. The caller
+// must hold state/hosts.lock.
+func refreshSourceCachesLocked(ctx context.Context, dataDir string) (HostsBuildResult, error) {
+	result := HostsBuildResult{Fetched: true}
+	groups, err := readSourceGroups(dataDir)
+	if err != nil {
+		return result, fmt.Errorf("无法读取 sources.txt: %w", err)
+	}
+	if len(groups) == 0 {
+		return result, fmt.Errorf("sources.txt 中没有启用的规则源")
+	}
+	result.SourcesTotal = len(groups)
+	client := newRuleHTTPClient(dataDir)
+	var failed []string
+
+	for _, group := range groups {
+		label := strings.Join(group, " | ")
+		var data []byte
+		var lastErr error
+		for _, u := range group {
+			reqCtx, cancel := context.WithTimeout(ctx, sourceFetchTimeout)
+			data, lastErr = downloadURL(reqCtx, client, u)
+			cancel()
+			if lastErr == nil {
+				break
+			}
+			if ctx.Err() != nil {
+				break
+			}
+		}
+		if lastErr != nil {
+			failed = append(failed, label+": "+lastErr.Error())
+			appendLog(dataDir, "hosts.log", "source failed: %s: %v", label, lastErr)
+			continue
+		}
+		domains := ParseHostsData(data)
+		if len(domains) == 0 {
+			failed = append(failed, label+": 未解析到有效域名")
+			appendLog(dataDir, "hosts.log", "source failed: %s: 未解析到有效域名", label)
+			continue
+		}
+		if err := writeSourceCacheDomains(dataDir, group, domains); err != nil {
+			return result, fmt.Errorf("写入规则集缓存失败: %w", err)
+		}
+		result.SourcesOK++
+		appendLog(dataDir, "hosts.log", "source ok: %s (%d domains)", label, len(domains))
+	}
+	result.SourcesFailed = result.SourcesTotal - result.SourcesOK
+	result.FailedSources = failed
+
+	// Drop caches whose rule set has been removed from subscriptions.json. If
+	// subscriptions.json cannot be read, leave cleanup for the next successful
+	// run rather than risking deletion of valid caches.
+	if subs, loadErr := LoadSubscriptions(dataDir); loadErr != nil {
+		appendLog(dataDir, "hosts.log", "读取规则集列表失败，暂不清理旧缓存: %v", loadErr)
+	} else if cleanErr := cleanupSourceCaches(dataDir, validSourceCacheKeys(subs)); cleanErr != nil {
+		appendLog(dataDir, "hosts.log", "清理旧规则集缓存失败: %v", cleanErr)
+	}
+
+	// Preserve the legacy aggregate snapshot until at least one group has been
+	// cached; SaveSubscriptions can force this marker when a deleted rule set
+	// must be purged even if all remaining downloads fail.
+	if result.SourcesOK > 0 || sourceCacheReady(dataDir) {
+		if err := markSourceCacheReady(dataDir); err != nil {
+			return result, fmt.Errorf("写入规则集缓存标记失败: %w", err)
+		}
+	}
+	return result, nil
+}
+
 func buildHostsLocked(dataDir string, fetch bool) (HostsBuildResult, error) {
 	result := HostsBuildResult{OK: false, Fetched: fetch}
 	oldMeta := loadHostsMeta(dataDir)
@@ -92,63 +166,50 @@ func buildHostsLocked(dataDir string, fetch bool) (HostsBuildResult, error) {
 	lastUpdate := oldMeta.LastUpdateUnix
 
 	if fetch {
+		refresh, err := refreshSourceCachesLocked(context.Background(), dataDir)
+		if err != nil {
+			return result, err
+		}
+		result.SourcesTotal = refresh.SourcesTotal
+		result.SourcesOK = refresh.SourcesOK
+		result.SourcesFailed = refresh.SourcesFailed
+		result.FailedSources = refresh.FailedSources
+		if refresh.SourcesOK == 0 {
+			return result, fmt.Errorf("规则更新失败，已保留现有规则：%s", strings.Join(refresh.FailedSources, "; "))
+		}
 		groups, err := readSourceGroups(dataDir)
 		if err != nil {
 			return result, fmt.Errorf("无法读取 sources.txt: %w", err)
 		}
-		if len(groups) == 0 {
-			return result, fmt.Errorf("sources.txt 中没有启用的规则源")
+		var missing int
+		remoteDomains, missing = loadRemoteFromSourceCaches(dataDir, groups)
+		if missing > 0 {
+			appendLog(dataDir, "hosts.log", "有 %d 个规则集没有可用缓存，其规则将在下次更新时补充", missing)
 		}
-		client := newRuleHTTPClient(dataDir)
-		remoteSet := make(map[string]struct{}, len(oldRemote)+65536)
-		for _, d := range oldRemote {
-			remoteSet[d] = struct{}{}
-		}
-		var failed []string
-		okCount := 0
-		for _, group := range groups {
-			var data []byte
-			var lastErr error
-			for _, u := range group {
-				ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
-				data, lastErr = downloadURL(ctx, client, u)
-				cancel()
-				if lastErr == nil {
-					break
-				}
-			}
-			if lastErr != nil {
-				failed = append(failed, strings.Join(group, " | ")+": "+lastErr.Error())
-				continue
-			}
-			domains := ParseHostsData(data)
-			if len(domains) == 0 {
-				failed = append(failed, strings.Join(group, " | ")+": 未解析到有效域名")
-				continue
-			}
-			okCount++
-			for _, d := range domains {
-				remoteSet[d] = struct{}{}
-			}
-			appendLog(dataDir, "hosts.log", "source ok: %s (%d domains)", strings.Join(group, " | "), len(domains))
-		}
-		if okCount == 0 {
-			return result, fmt.Errorf("规则更新失败，已保留现有规则：%s", strings.Join(failed, "; "))
-		}
-		result.SourcesTotal = len(groups)
-		result.SourcesOK = okCount
-		result.SourcesFailed = len(groups) - okCount
-		result.FailedSources = failed
-		remoteDomains = sortedSet(remoteSet)
 		lastUpdate = now.Unix()
-		// Cache the union of all successfully fetched lists. Retaining domains
-		// from a temporarily failing source avoids losing protection while a
-		// mirror or upstream is unavailable.
+		// hosts.remote remains the merged snapshot for compatibility and tooling,
+		// but the source-cache files are now the source of truth. A successful
+		// fetch no longer merges the previous aggregate, so rules belonging to a
+		// removed rule set cannot survive in the active mount.
 		if err := atomicWrite(dataFile(dataDir, hostsRemoteFileName), renderHostsFile(remoteDomains), 0644); err != nil {
 			return result, fmt.Errorf("写入远程规则缓存失败: %w", err)
 		}
-		for _, f := range failed {
-			appendLog(dataDir, "hosts.log", "source failed: %s", f)
+	} else if sourceCacheReady(dataDir) {
+		groups, err := readSourceGroups(dataDir)
+		if err != nil {
+			// sources.txt can only disappear due to manual tampering. Keep the
+			// current merged remote snapshot rather than silently dropping every
+			// external block rule.
+			appendLog(dataDir, "hosts.log", "读取 sources.txt 失败，保留当前远程规则: %v", err)
+		} else {
+			var missing int
+			remoteDomains, missing = loadRemoteFromSourceCaches(dataDir, groups)
+			if missing > 0 {
+				appendLog(dataDir, "hosts.log", "有 %d 个规则集没有可用缓存", missing)
+			}
+			if err := atomicWrite(dataFile(dataDir, hostsRemoteFileName), renderHostsFile(remoteDomains), 0644); err != nil {
+				return result, fmt.Errorf("写入远程规则缓存失败: %w", err)
+			}
 		}
 	}
 

@@ -193,7 +193,7 @@ public class SubscriptionEditActivity extends Activity {
         enabledSwitch.setChecked(initialEnabled, false);
         enabledSwitch.setContentDescription("启用规则集开关");
         View statusRow = Ui.row(this, 0, 0, "启用规则集",
-                "停用后不参与下一次 Hosts 更新，已下载的缓存规则会在下次成功更新后移除",
+                "停用后立即从 Hosts 移除对应规则，本地缓存会保留",
                 enabledSwitch, false, true,
                 v -> enabledSwitch.setChecked(!enabledSwitch.isChecked(), true));
         Ui.addRow(statusCard, statusRow, true);
@@ -219,7 +219,7 @@ public class SubscriptionEditActivity extends Activity {
         }
 
         TextView footer = Ui.text(this,
-                "保存后，请在规则集订阅页点击「立即更新 Hosts 规则」使更改生效。",
+                "删除或停用后，对应规则会立即从 Hosts 移除；新增或更换地址后，请点击「立即更新 Hosts 规则」下载规则。",
                 12f, R.color.tertiary, Ui.regular(this));
         footer.setGravity(Gravity.CENTER);
         footer.setLineSpacing(Ui.dp(this, 2f), 1f);
@@ -352,7 +352,7 @@ public class SubscriptionEditActivity extends Activity {
             return;
         }
 
-        beginSave("正在保存订阅…");
+        beginSave("正在保存并应用更改…");
         NoadModule.fetchSubscriptions((json, error) -> {
             if (isFinishing() || isDestroyed()) return;
             if (error != null || json == null || !json.optBoolean("ok", false)) {
@@ -399,13 +399,13 @@ public class SubscriptionEditActivity extends Activity {
         String name = text(nameEdit).trim();
         if (name.isEmpty()) name = "未命名规则集";
         IosDialog.showConfirm(this, "删除规则集？",
-                "“" + name + "”将从订阅列表中移除，更新 Hosts 后其规则会被移除。",
+                "“" + name + "”将从订阅列表中移除，并立即从已挂载的 Hosts 规则中删除对应域名。",
                 "删除", "取消", true, this::deleteSubscription);
     }
 
     private void deleteSubscription() {
         if (saving || isNew || index < 0) return;
-        beginSave("正在删除规则集…");
+        beginSave("正在删除并同步 Hosts…");
         NoadModule.fetchSubscriptions((json, error) -> {
             if (isFinishing() || isDestroyed()) return;
             if (error != null || json == null || !json.optBoolean("ok", false)) {

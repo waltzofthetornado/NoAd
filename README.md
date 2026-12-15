@@ -4,7 +4,7 @@
 
 **NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS 域名/解密过滤**，可按应用排除 DNS/HTTPS 透明过滤，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入时和开机后，模块会自动安装/更新名为 **NoAd** 的 iOS 风格设置应用，无需手动安装；重启后它也会作为系统应用出现。
 
-> 版本 1.0.8 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.0.9 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -13,8 +13,8 @@
 | 功能 | 说明 |
 | --- | --- |
 | Hosts 规则 | 内置 **204,528** 条广告/追踪域名（1Hosts Lite + AdAway 快照），以系统级 bind mount 覆盖 `/system/etc/hosts`，可随时开关。 |
-| 规则集订阅 | 在 App 内添加、编辑、启停外部 Hosts 规则集；每个规则集支持多个 HTTP/HTTPS 镜像地址。订阅页提供常用规则集（AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro）一键添加。保存后生成 `sources.txt`，并可在订阅页立即更新规则。首次升级时从已有 `sources.txt` 自动迁移。 |
-| 远程规则更新 | 从 `sources.txt`（由规则集订阅生成）下载并合并规则；同一规则集内按顺序尝试镜像，全部失败时保留旧规则。默认每周自动更新一次，也可在 App 内立即更新。 |
+| 规则集订阅 | 在 App 内添加、编辑、启停外部 Hosts 规则集；每个规则集支持多个 HTTP/HTTPS 镜像地址。订阅页提供常用规则集（AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro）一键添加。每个规则集独立缓存，删除或停用后会立即从已挂载的 Hosts 中移除对应规则。保存后生成 `sources.txt`，并可在订阅页立即更新规则。首次升级时从已有 `sources.txt` 自动迁移。 |
+| 远程规则更新 | 按规则集从 `sources.txt`（由规则集订阅生成）下载并更新各自的缓存；同一规则集内按顺序尝试镜像，远程失败时保留该规则集自己的旧缓存。活跃 Hosts 只合并当前启用规则集的缓存。默认每周自动更新一次，也可在 App 内立即更新。 |
 | DNS 过滤 | iptables 将本机 UDP/TCP 53 重定向到 `127.0.0.1:5353` 的内置 DNS 过滤器，命中规则返回 `NXDOMAIN`。支持白名单、自定义上游、IPv4/IPv6。 |
 | VPN / 加速器兼容 | 自动检测 VPN 或加速器接口及其所属应用，按**所属应用 UID** 绕开 DNS/HTTPS 透明重定向（不再按整个 VPN 接口放行，避免误放行其他应用）；无法确定所属 UID 时暂停透明过滤并保留 Hosts 过滤。默认开启。 |
 | 排除应用 | 在 App 的“维护 → 排除应用”中选择要放行的应用；后台将包名解析为 UID，并在 DNS/HTTPS 透明过滤链中提前放行。Hosts 仍为系统级规则，无法按应用排除。 |
@@ -33,7 +33,7 @@
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.0.8.zip`（本仓库 Releases，或自行执行构建脚本生成）。
+1. 下载发布包 `NoAd-v1.0.9.zip`（本仓库 Releases，或自行执行构建脚本生成）。
 2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
 3. 安装完成后 **重启设备**。刷入脚本会尝试通过 `pm install -r` 立即安装/更新内置 NoAd 设置应用；若刷入环境无法使用 `pm`，开机的 `service.sh` 会自动重试，日志在 `/data/adb/noad/log/apk-install.log`。
 4. 桌面会出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
@@ -93,7 +93,7 @@
 
 ### Hosts 过滤
 
-- 活动规则位于 `/data/adb/noad/hosts`，由 `noad hosts build` 合并 **基础规则 + 远程规则缓存 + 自定义规则**，再剔除 **白名单** 后去重生成。
+- 活动规则位于 `/data/adb/noad/hosts`，由 `noad hosts build` 合并 **基础规则 + 当前启用规则集的缓存 + 自定义规则**，再剔除 **白名单** 后去重生成。每个规则集在 `source-cache/` 中有独立缓存；删除或停用一个规则集后，会立即用剩余规则集缓存重建 Hosts。
 - 通过 bind mount 生效，不修改系统分区；关闭 Hosts 时挂载干净的最小 hosts（`127.0.0.1 localhost` / `::1 localhost`）。
 - 由于活动 `hosts` 同时是 bind mount 的源文件，Linux 不允许用 `rename` 原子覆盖（会返回 `EBUSY`）。后端会先尝试原子替换，遇到 `EBUSY` 时保留 inode 原地覆写，使已挂载到 `/system/etc/hosts` 的视图立即看到新规则。
 - 采用 `0.0.0.0 domain` 与 `127.0.0.1 localhost` 格式，兼容 Android 解析器以及沿用 hosts 的应用。
@@ -144,7 +144,7 @@
   - 总开关关闭后，系统 hosts 切回干净版本，iptables 重定向全部撤销，定时清理暂停；配置会保留。
 - **维护**：
   - `规则管理`：编辑自定义 Hosts、域名白名单、HTTPS URL 规则、HTTPS 解密绕过；保存后立即重建 hosts 并热重载。
-  - `规则集订阅`：管理外部 Hosts 规则集（名称、镜像地址、启用状态）；订阅页下方的“常用规则集”可一键添加 AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro，已添加的显示“已添加”。保存后生成 `sources.txt`，可在订阅页底部点击“立即更新 Hosts 规则”使更改立即生效。
+  - `规则集订阅`：管理外部 Hosts 规则集（名称、镜像地址、启用状态）；订阅页下方的“常用规则集”可一键添加 AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro，已添加的显示“已添加”。删除或停用规则集会立即从 Hosts 挂载中移除其规则；新增或更换地址后，可在订阅页底部点击“立即更新 Hosts 规则”下载新规则。
   - `排除应用`：选择不经过 NoAd DNS/HTTPS 透明过滤的应用（Hosts 仍生效）；支持按应用名称或包名搜索，正在运行的应用会由守护进程自动刷新 UID 识别结果。
   - `立即更新 Hosts 规则`：从 `sources.txt` 拉取远程规则（失败会回退镜像；全部失败保留旧规则）。
   - `立即清理广告缓存`：无需等待 24 小时立即执行一次。
@@ -178,7 +178,9 @@
 | 路径 | 说明 |
 | --- | --- |
 | `config.conf` | 主配置（0600）。App 会写其中一部分键。 |
-| `hosts` / `hosts.base` / `hosts.remote` | 活动规则、内置基础规则（来自 `module/config/hosts.base`）、远程规则缓存。 |
+| `hosts` / `hosts.base` / `hosts.remote` | 活动规则、内置基础规则（来自 `module/config/hosts.base`）、当前启用规则集的合并快照。 |
+| `source-cache/` | 每个规则集独立缓存（以镜像 URL 集合的 SHA-256 命名）；停用规则集保留缓存但不参与活动 Hosts。 |
+| `state/source-cache.ready` | 按规则集缓存模式标记；迁移旧版聚合 `hosts.remote` 后写入。 |
 | `hosts.clean` | 关闭 Hosts 时使用的干净 hosts。 |
 | `custom-hosts.txt` | 自定义 Hosts 规则（App 中编辑）。 |
 | `allowlist.txt` | 域名白名单。 |
@@ -223,7 +225,10 @@ sh /data/adb/modules/noad/scripts/noad-ctl.sh apply
 - 保存订阅后，后台会生成 `sources.txt`：每个启用的规则集写入一行注释（名称）和一行 URL（镜像用 `|` 分隔）。App 内的“立即更新 Hosts 规则”或 CLI 的 `update-hosts` 会按此列表下载。
 - 兼容旧配置：如果 `subscriptions.json` 尚不存在，`subscriptions get` 和 App 页面会把现有 `sources.txt` 中的每个源组迁移成订阅项（名称自动推断为 AdAway、1Hosts Lite 或主机名）。首次保存后写入 `subscriptions.json`。
 - 停用的规则集保留在 `subscriptions.json` 中，但不会写入 `sources.txt`，也不参与下一次更新。
-- 同一规则集的镜像按顺序尝试，全部失败才算该源失败；更新失败会保留现有远程缓存和活动规则，并在 App 中显示错误。
+- 同一规则集的镜像按顺序尝试，全部失败才算该源失败；更新失败会保留该规则集自己的旧缓存，其他成功规则集照常更新。
+- 活动 Hosts 只包含当前**启用**规则集的缓存。删除或停用规则集会立即重建 Hosts；已停用规则集的缓存保留，重新启用可从本地缓存恢复。
+- 从 v1.0.8 及更早版本升级时，旧的 `hosts.remote` 是一个无法按规则集区分的聚合缓存。升级后首次删除或停用规则集时，后台会在 60 秒预算内刷新剩余启用的规则集以建立独立缓存（需要网络）；旧聚合缓存随后停用。若剩余规则集也全部下载失败，无法归属的旧远程规则会一并移除，下一次成功更新再重新下载。
+- 新增规则集后不会自动下载；更换地址在按规则集缓存模式下也不会自动下载。请点击“立即更新 Hosts 规则”下载新内容；首次迁移旧版聚合缓存时，后台会按当前启用列表刷新一次（见上）。
 - 内置初始规则是 1Hosts Lite 与 AdAway 在构建时的快照；首次运行时不会减少或覆盖基础规则。默认源顺序为 AdAway → 1Hosts Lite（jsDelivr 优先，GitHub raw 回退），来自模块自带的初始 `sources.txt`。
 - 注意：`sources.txt` 现在由订阅配置生成。手动修改 `sources.txt` 会在下一次订阅保存时被覆盖；请使用 App 或 `subscriptions-set` 管理订阅。
 
@@ -237,7 +242,7 @@ sh /data/adb/modules/noad/scripts/noad-ctl.sh apply
 | `sh .../noad-ctl.sh clean-now` | 立即清理广告缓存。 |
 | `sh .../noad-ctl.sh rules-get` | 以 JSON 返回四份规则文件内容。 |
 | `sh .../noad-ctl.sh subscriptions-get` | 以 JSON 返回规则集订阅列表。 |
-| `sh .../noad-ctl.sh subscriptions-set <file>` | 从 JSON 文件保存规则集订阅并生成 `sources.txt`。 |
+| `sh .../noad-ctl.sh subscriptions-set <file>` | 保存规则集订阅、生成 `sources.txt`，并在删除/停用后立即按规则集缓存重建 Hosts（必要时迁移旧版聚合缓存）。 |
 | `sh .../noad-ctl.sh logs-get <file>` | 返回指定日志文件末尾 300 行（只接受 `log/` 下的 `.log` / `.log.old` 普通文件）。 |
 | `sh .../noad-ctl.sh export-ca` | 导出 CA 到 `Download/NoAd-CA.crt`。 |
 | 在 Magisk 模块页点“操作” | 执行 `action.sh`，立即清理缓存并输出摘要。 |
@@ -296,7 +301,7 @@ cd backend && go test ./...
 cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .
 
 # 生成 App 更新清单（发布时上传为 update.json）
-tools/make_update_manifest.py --tag v1.0.8 --notes release-notes-v1.0.8.md --dist dist
+tools/make_update_manifest.py --tag v1.0.9 --notes release-notes-v1.0.9.md --dist dist
 
 # 离线重算内置 hosts 基础表（使用 assets/ 中的快照）
 tools/rebuild_base_hosts.sh
@@ -307,7 +312,7 @@ tools/rebuild_base_hosts.sh
 - App 的版本检查优先读取发布资产 `update.json`，不会请求 `api.github.com`；发布新版本时需使用 `tools/make_update_manifest.py` 生成该文件并上传到对应 GitHub Release，同时上传 `SHA256SUMS-<tag>.txt` 供旧版本回退校验。
 - 构建脚本面向 Linux/macOS 主机。如果 Android build-tools 只有 x86_64 二进制而主机是 ARM64，可用 `qemu-x86_64-static` 包装 `aapt2` 和 `zipalign`，并通过环境变量传给 `build_apk.sh`；普通 x86_64 主机可直接使用 SDK 的 build-tools。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `108` / `1.0.8`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.8`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `109` / `1.0.9`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.9`。
 
 ### 目录结构
 
@@ -337,7 +342,7 @@ tools/rebuild_base_hosts.sh
 
 ## 测试与验证状态
 
-- 后端自动化测试（`go test ./...`）覆盖：域名解析/规则严格校验/白名单优先级、URL 通配规则、hosts 离线构建、hosts 被 bind mount 占用时的原地更新回退、hosts 失败日志、日志尾部读取/路径校验、规则集订阅迁移/校验/保存、VPN 接口/所属包与 UID 识别、VPN 绕过规则顺序、排除应用包名校验/UID 解析/防火墙绕过规则、广告缓存识别与真实临时目录清理、DNS 服务器拦截与转发、TLS ClientHello 解析、HTTPS `sni` 透传、`mitm` 解密与 URL 拦截、HTTP 明文 URL 过滤。
+- 后端自动化测试（`go test ./...`）覆盖：域名解析/规则严格校验/白名单优先级、URL 通配规则、hosts 离线构建、hosts 被 bind mount 占用时的原地更新回退、hosts 失败日志、日志尾部读取/路径校验、规则集订阅迁移/校验/保存、规则集独立缓存及删除/停用后的即时重建、旧版聚合缓存迁移、缓存清理安全边界、远端失败时保留规则集缓存、VPN 接口/所属包与 UID 识别、VPN 绕过规则顺序、排除应用包名校验/UID 解析/防火墙绕过规则、广告缓存识别与真实临时目录清理、DNS 服务器拦截与转发、TLS ClientHello 解析、HTTPS `sni` 透传、`mitm` 解密与 URL 拦截、HTTP 明文 URL 过滤。
 - 真实规则源下载测试（`NOAD_NET_TEST=1`）覆盖了 AdAway 拉取与合并；生产默认源中的 1Hosts jsDelivr/GitHub 镜像逻辑与其一致。
 - APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。
 - 模块 ZIP 已通过 `unzip -t` 完整性检查。
@@ -358,12 +363,13 @@ tools/rebuild_base_hosts.sh
 - 页面布局为固定竖屏；横屏/折叠屏大屏未专门适配。
 - 本机 CA 被系统信任时，所有应用都会信任它；启用模块即表示你接受这一安全权衡。
 - App 内版本更新优先访问发布资产 `update.json`（旧版本没有该资产时回退到 `/releases/latest` 重定向），不调用 GitHub API；仍需要仓库公开且设备能访问 GitHub Releases。网络不可用时仍可手动下载 ZIP 刷入。更新包只保存到 `Download/NoAd`；App 不会自动安装，需由用户在 KernelSU/Magisk 中手动刷入并重启。
-- 规则集订阅的实际下载由 root 后端执行；同一规则集的多个镜像按配置顺序尝试，失败时保留已有规则缓存。
+- 规则集订阅的实际下载由 root 后端执行；同一规则集的多个镜像按配置顺序尝试，失败时保留该规则集已有缓存。旧版聚合缓存首次迁移需要联网刷新剩余启用的规则集（最多 60 秒）；如果网络不可用，首次删除/停用会同时移除无法归属的旧远程规则，之后需手动更新恢复其余规则集。
 
 ---
 
 ## 更新日志
 
+- **v1.0.9**（2026-12-16）：规则集订阅改为按规则集独立缓存。删除或停用规则集时，后台会立即按剩余启用规则集的本地缓存重建 Hosts 并通知守护进程热重载，对应域名不再保留在挂载规则中；停用规则集的缓存会保留以供重新启用。首次从旧版聚合缓存迁移时，删除/停用操作会在最多 60 秒内刷新剩余启用规则集以建立独立缓存；若网络不可用，旧聚合缓存也会停用，避免残留已删除规则集。新增/更换订阅地址后仍需点击“立即更新 Hosts 规则”下载新规则。补充规则集缓存、删除/停用即时生效、迁移与失败回退的测试。
 - **v1.0.8**（2026-12-16）：修复 hosts 文件已被 bind mount 使用时，更新规则调用 `rename` 覆盖 `/data/adb/noad/hosts` 返回 `device or resource busy` 的问题；现在会保留 inode 原地更新并记录日志。App 维护页新增“运行日志”，可查看后台、规则、挂载、安装、清理、初始化与应用日志；新增 App 操作日志与 Android logcat 输出。移除 App 下载更新包后自动调用 KernelSU / Magisk 安装的行为，更新包改为保存到 `Download/NoAd` 并提示用户手动刷入。更新文档与测试。
 - **v1.0.7**（2026-12-16）：新增刷入/开机自动安装与更新内置 APK（`install-apk.sh`，版本比较、包管理器签名校验、安装日志和开机重试）；Hosts/CA 挂载失败时尝试卸载旧 mount 后重试并记录具体错误；修复启用 VPN / 加速器兼容时按接口放行导致 DNS 重定向自检失败的问题，改为只按 VPN/加速器所属应用的 UID 放行。
 - **v1.0.6**（2026-12-15）：后台守护进程增加单实例文件锁；重复启动的实例会立即退出且不再清理当前实例的防火墙链，修复升级或重复拉起服务时多个守护进程同时占用 `127.0.0.1:5353` 与 `127.0.0.1:18443` 导致的“bind: address already in use”；PID 文件只会由所属进程删除。
