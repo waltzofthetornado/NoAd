@@ -18,6 +18,8 @@ import org.json.JSONObject;
 
 /** Lists external hosts rule-set subscriptions and opens their editor. */
 public class SubscriptionsActivity extends Activity {
+    private static final int MAX_SUBSCRIPTIONS = 64;
+
     private LinearLayout content;
     private TextView addButton;
     private Dialog activeProgress;
@@ -155,7 +157,8 @@ public class SubscriptionsActivity extends Activity {
 
         TextView note = Ui.text(this,
                 "外部规则集会在更新 Hosts 规则时下载并合并。每个规则集可以填写多个镜像地址，任意一个地址可用即可。"
-                        + "保存或启停规则集后，请点击下方按钮立即更新 Hosts；更新失败时会保留上次缓存的远程规则。",
+                        + "保存或启停规则集后，请点击下方按钮立即更新 Hosts；更新失败时会保留上次缓存的远程规则。"
+                        + "「常用规则集」由第三方公开维护，可一键添加，添加后仍可点击编辑镜像地址。",
                 12.5f, R.color.secondary, Ui.regular(this));
         note.setLineSpacing(Ui.dp(this, 2f), 1f);
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
@@ -171,7 +174,8 @@ public class SubscriptionsActivity extends Activity {
             elp.topMargin = Ui.dp(this, 16);
             empty.setLayoutParams(elp);
             TextView emptyText = Ui.text(this,
-                    "还没有外部规则集\n\n点击右上角「添加」创建订阅规则集。启用后，在更新 Hosts 规则时会自动下载并合并。",
+                    "还没有外部规则集\n\n点击右上角「添加」创建订阅规则集，或从下方「常用规则集」一键添加。"
+                            + "启用后，在更新 Hosts 规则时会自动下载并合并。",
                     14f, R.color.secondary, Ui.regular(this));
             emptyText.setGravity(Gravity.CENTER);
             emptyText.setLineSpacing(Ui.dp(this, 3f), 1f);
@@ -206,6 +210,33 @@ public class SubscriptionsActivity extends Activity {
             }
             content.addView(card);
         }
+
+        content.addView(Ui.sectionLabel(this, "常用规则集"));
+        LinearLayout presetCard = Ui.card(this);
+        boolean presetFirst = true;
+        for (final RulesetPresets.Preset preset : RulesetPresets.ALL) {
+            boolean added = isPresetAdded(preset);
+            TextView action = Ui.text(this, added ? "已添加" : "添加", 14f,
+                    added ? R.color.tertiary : R.color.blue,
+                    added ? Ui.regular(this) : Ui.semibold(this));
+            action.setGravity(Gravity.CENTER);
+            action.setMinWidth(Ui.dp(this, 52));
+            action.setMinHeight(Ui.dp(this, 40));
+            action.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
+            action.setContentDescription(added ? preset.name + " 已添加" : "添加 " + preset.name);
+            if (!added) {
+                action.setClickable(true);
+                action.setFocusable(true);
+                action.setForeground(Ui.ripple(this, Ui.color(this, R.color.pressed)));
+                action.setOnClickListener(v -> addPreset(preset));
+            }
+            View.OnClickListener rowClick = added ? null : v -> addPreset(preset);
+            View row = Ui.row(this, R.drawable.ic_download, R.color.green, preset.name,
+                    preset.description, action, false, !busy, rowClick);
+            Ui.addRow(presetCard, row, presetFirst);
+            presetFirst = false;
+        }
+        content.addView(presetCard);
 
         TextView updateButton = Ui.filledButton(this, "立即更新 Hosts 规则", v -> updateHosts());
         updateButton.setEnabled(!busy);
@@ -258,6 +289,78 @@ public class SubscriptionsActivity extends Activity {
             renderList();
             IosDialog.showAlert(this, "保存订阅失败", msg, "好", null);
         });
+    }
+
+    private void addPreset(final RulesetPresets.Preset preset) {
+        if (busy || preset == null) return;
+        JSONArray payload = copySubscriptions();
+        if (payload == null) return;
+        if (isPresetAdded(payload, preset)) {
+            renderList();
+            return;
+        }
+        if (payload.length() >= MAX_SUBSCRIPTIONS) {
+            IosDialog.showAlert(this, "无法添加规则集",
+                    "最多只能保存 " + MAX_SUBSCRIPTIONS + " 个规则集，请先删除不用的规则集。",
+                    "好", null);
+            return;
+        }
+        try {
+            JSONObject item = new JSONObject();
+            item.put("name", preset.name);
+            JSONArray urls = new JSONArray();
+            for (String url : preset.urls) {
+                urls.put(url);
+            }
+            item.put("urls", urls);
+            item.put("enabled", true);
+            payload.put(item);
+        } catch (Exception e) {
+            IosDialog.showAlert(this, "无法添加规则集", "规则集数据无效。", "好", null);
+            return;
+        }
+
+        setBusy(true);
+        dismissProgress();
+        activeProgress = IosDialog.showProgress(this, "正在添加规则集…");
+        NoadModule.saveSubscriptions(this, payload, (json, error) -> {
+            if (isFinishing() || isDestroyed()) return;
+            dismissProgress();
+            setBusy(false);
+            if (error == null && json != null && json.optBoolean("ok", false)) {
+                JSONArray saved = json.optJSONArray("subscriptions");
+                subscriptions = saved == null ? payload : saved;
+                renderList();
+                return;
+            }
+            String msg = error != null ? error
+                    : (json != null ? json.optString("error", "保存订阅失败") : "保存订阅失败");
+            renderList();
+            IosDialog.showAlert(this, "添加规则集失败", msg, "好", null);
+        });
+    }
+
+    private boolean isPresetAdded(RulesetPresets.Preset preset) {
+        return isPresetAdded(subscriptions, preset);
+    }
+
+    private static boolean isPresetAdded(JSONArray list, RulesetPresets.Preset preset) {
+        if (list == null || preset == null) return false;
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject item = list.optJSONObject(i);
+            if (item == null) continue;
+            if (preset.name.equalsIgnoreCase(item.optString("name", "").trim())) return true;
+            JSONArray urls = item.optJSONArray("urls");
+            if (urls == null) continue;
+            for (int j = 0; j < urls.length(); j++) {
+                String url = urls.optString(j, "").trim();
+                if (url.isEmpty()) continue;
+                for (String presetUrl : preset.urls) {
+                    if (presetUrl.equals(url)) return true;
+                }
+            }
+        }
+        return false;
     }
 
     private JSONArray copySubscriptions() {

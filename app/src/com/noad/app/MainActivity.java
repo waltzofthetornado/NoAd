@@ -824,15 +824,17 @@ public class MainActivity extends Activity {
                 return;
             }
             String notes = release.body == null ? "" : release.body.trim();
-            if (notes.length() > 1200) notes = notes.substring(0, 1200) + "…";
-            String msg = "当前版本：" + (current.isEmpty() ? "未知" : current)
-                    + "\n新版本：" + release.tagName
-                    + "\n安装包：" + release.assetName
-                    + (release.size > 0 ? "（" + bytes(release.size) + "）" : "")
-                    + (notes.isEmpty() ? "" : "\n\n更新说明：\n" + notes)
-                    + (release.htmlUrl.isEmpty() ? "" : "\n\n发布页：" + release.htmlUrl)
-                    + "\n\n将下载完整模块并调用 KernelSU / Magisk 安装，完成后需要重启设备。";
-            IosDialog.showConfirm(this, "发现新版本", msg, "下载并安装", "稍后", false,
+            String latest = release.tagName == null ? "" : release.tagName.trim();
+            String installer = release.assetName == null ? "" : release.assetName.trim();
+            if (release.size > 0) {
+                installer = (installer.isEmpty() ? "" : installer + " ")
+                        + "（" + bytes(release.size) + "）";
+            }
+            IosDialog.showUpdate(this,
+                    current.trim().isEmpty() ? "未知" : current.trim(),
+                    latest.isEmpty() ? "未知" : latest,
+                    installer.isEmpty() ? "未知" : installer,
+                    notes,
                     () -> downloadUpdate(release));
         });
     }

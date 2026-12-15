@@ -14,6 +14,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 /** Small iOS-inspired alert/action-sheet helpers built from plain views. */
@@ -23,6 +24,25 @@ final class IosDialog {
     }
 
     private IosDialog() {}
+
+    /** Scroll view whose height is capped so long notes scroll inside the alert. */
+    private static final class CappedScrollView extends ScrollView {
+        private final int maxHeight;
+
+        CappedScrollView(Context c, int maxHeight) {
+            super(c);
+            this.maxHeight = maxHeight;
+            setVerticalScrollBarEnabled(true);
+            setScrollbarFadingEnabled(false);
+            setFillViewport(false);
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            super.onMeasure(widthMeasureSpec,
+                    View.MeasureSpec.makeMeasureSpec(maxHeight, View.MeasureSpec.AT_MOST));
+        }
+    }
 
     private static Dialog base(Activity activity) {
         Dialog dialog = new Dialog(activity);
@@ -77,6 +97,28 @@ final class IosDialog {
         v.setLayoutParams(new LinearLayout.LayoutParams(
                 Math.max(1, Ui.dp(c, 0.5f)), ViewGroup.LayoutParams.MATCH_PARENT));
         return v;
+    }
+
+    private static LinearLayout infoRow(Context c, String label, String value) {
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(Ui.dp(c, 40));
+        row.setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 4));
+
+        TextView labelView = Ui.text(c, label, 13f, R.color.secondary, Ui.regular(c));
+        labelView.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0.36f));
+        row.addView(labelView);
+
+        String shown = value == null || value.trim().isEmpty() ? "未知" : value.trim();
+        TextView valueView = Ui.text(c, shown, 13f, R.color.label, Ui.regular(c));
+        valueView.setGravity(Gravity.END);
+        valueView.setLineSpacing(Ui.dp(c, 2f), 1f);
+        valueView.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 0.64f));
+        row.addView(valueView);
+        return row;
     }
 
     private static LinearLayout header(Activity a, String title, String message, boolean center) {
@@ -166,6 +208,72 @@ final class IosDialog {
         });
         positive.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.dp(a, 50), 1f));
         buttons.addView(positive);
+        panel.addView(buttons);
+
+        dialog.setContentView(panel);
+        transparentWindow(dialog, 0.35f);
+        showFloating(dialog, alertWidth(a), Gravity.CENTER);
+    }
+
+    /**
+     * Update-available dialog. Shows only the current version, latest version,
+     * installer name and the complete release notes in a scrollable area.
+     */
+    static void showUpdate(Activity a, String currentVersion, String latestVersion,
+                           String installer, String notes, Runnable onDownload) {
+        if (a.isFinishing()) return;
+        final Dialog dialog = base(a);
+        LinearLayout panel = panel(a);
+        panel.addView(header(a, "发现新版本", null, true));
+        panel.addView(hLine(a));
+
+        LinearLayout info = new LinearLayout(a);
+        info.setOrientation(LinearLayout.VERTICAL);
+        info.setPadding(Ui.dp(a, 20), Ui.dp(a, 14), Ui.dp(a, 20), Ui.dp(a, 8));
+        info.addView(infoRow(a, "当前版本", currentVersion));
+        info.addView(infoRow(a, "最新版本", latestVersion));
+        info.addView(infoRow(a, "安装包", installer));
+        panel.addView(info);
+
+        panel.addView(hLine(a));
+
+        LinearLayout notesArea = new LinearLayout(a);
+        notesArea.setOrientation(LinearLayout.VERTICAL);
+        notesArea.setPadding(Ui.dp(a, 20), Ui.dp(a, 12), Ui.dp(a, 20), Ui.dp(a, 14));
+        notesArea.addView(Ui.text(a, "更新说明", 13f, R.color.secondary, Ui.regular(a)));
+
+        CappedScrollView scroll = new CappedScrollView(a, Ui.dp(a, 220));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = Ui.dp(a, 8);
+        scroll.setLayoutParams(slp);
+        scroll.setBackground(Ui.rounded(a, Ui.color(a, R.color.fill), 9));
+        scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+
+        String body = notes == null ? "" : notes.trim();
+        if (body.isEmpty()) body = "暂无更新说明";
+        TextView notesView = Ui.text(a, body, 13f, R.color.label, Ui.regular(a));
+        notesView.setLineSpacing(Ui.dp(a, 2f), 1f);
+        notesView.setPadding(Ui.dp(a, 12), Ui.dp(a, 10), Ui.dp(a, 12), Ui.dp(a, 10));
+        scroll.addView(notesView, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        notesArea.addView(scroll);
+        panel.addView(notesArea);
+
+        panel.addView(hLine(a));
+
+        LinearLayout buttons = new LinearLayout(a);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        TextView later = button(a, "稍后", false, true, v -> dialog.dismiss());
+        later.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.dp(a, 50), 1f));
+        buttons.addView(later);
+        buttons.addView(vLine(a));
+        TextView download = button(a, "下载", false, true, v -> {
+            dialog.dismiss();
+            if (onDownload != null) onDownload.run();
+        });
+        download.setLayoutParams(new LinearLayout.LayoutParams(0, Ui.dp(a, 50), 1f));
+        buttons.addView(download);
         panel.addView(buttons);
 
         dialog.setContentView(panel);

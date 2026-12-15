@@ -4,7 +4,7 @@
 
 **NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS 域名/解密过滤**，可按应用排除 DNS/HTTPS 透明过滤，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入并重启后，系统会自动出现一个名为 **NoAd** 的 iOS 风格设置应用，无需单独安装。
 
-> 版本 1.0.4 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.0.5 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -13,7 +13,7 @@
 | 功能 | 说明 |
 | --- | --- |
 | Hosts 规则 | 内置 **204,528** 条广告/追踪域名（1Hosts Lite + AdAway 快照），以系统级 bind mount 覆盖 `/system/etc/hosts`，可随时开关。 |
-| 规则集订阅 | 在 App 内添加、编辑、启停外部 Hosts 规则集；每个规则集支持多个 HTTP/HTTPS 镜像地址。保存后生成 `sources.txt`，并可在订阅页立即更新规则。首次升级时从已有 `sources.txt` 自动迁移。 |
+| 规则集订阅 | 在 App 内添加、编辑、启停外部 Hosts 规则集；每个规则集支持多个 HTTP/HTTPS 镜像地址。订阅页提供常用规则集（AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro）一键添加。保存后生成 `sources.txt`，并可在订阅页立即更新规则。首次升级时从已有 `sources.txt` 自动迁移。 |
 | 远程规则更新 | 从 `sources.txt`（由规则集订阅生成）下载并合并规则；同一规则集内按顺序尝试镜像，全部失败时保留旧规则。默认每周自动更新一次，也可在 App 内立即更新。 |
 | DNS 过滤 | iptables 将本机 UDP/TCP 53 重定向到 `127.0.0.1:5353` 的内置 DNS 过滤器，命中规则返回 `NXDOMAIN`。支持白名单、自定义上游、IPv4/IPv6。 |
 | VPN / 加速器兼容 | 自动检测 VPN 或加速器接口，按接口及其所属应用的 UID 绕开 DNS/HTTPS 透明重定向；无法确定所属 UID 时暂停透明过滤并保留 Hosts 过滤，避免抢占 VPN/加速器流量。默认开启。 |
@@ -25,14 +25,14 @@
 | 定时可靠性 | 上次清理时间写入 `state/cleanup.json`；即使频繁重启，也不会出现“每次开机都清一次”，离线或错过后会在下一次守护进程检查时补做。 |
 | 故障安全 | 应用重定向前后用带 fwmark 的 DNS 请求自检；重定向后再用保留测试域名 `noad-selftest.invalid` 验证本地 DNS 链路。自检失败（离线、路由策略不兼容、防火墙链被清除等）会主动撤掉重定向；守护进程每 30 秒重试，并每 60 秒做一次运行期巡检。 |
 | 设置 App | iOS 分组列表风格，支持浅色/深色模式、自定义 iOS 开关、底部操作表、三个 HTTPS 模式选择、规则编辑器、规则集订阅、排除应用、统计、CA 导出。App 仅申请版本更新所需的 `INTERNET` 权限和读取已安装应用列表所需的 `QUERY_ALL_PACKAGES` 权限；所有系统操作通过 `su` 调用固定控制脚本。 |
-| App 内更新 | 在 App 的“关于”中检查 GitHub Releases 最新版本：优先读取发布资产 `update.json`（不调用会限流的 GitHub API），缺失时回退到 `/releases/latest` 重定向；校验 SHA-256 后下载完整模块 ZIP，调用 KernelSU（`ksud`）或 Magisk 安装；安装完成后需重启。 |
+| App 内更新 | 在 App 的“关于”中检查 GitHub Releases 最新版本：优先读取发布资产 `update.json`（不调用会限流的 GitHub API），缺失时回退到 `/releases/latest` 重定向；发现新版本时仅显示当前版本、最新版本、安装包和可滚动的更新说明，点击“下载”后校验 SHA-256 并下载完整模块 ZIP，调用 KernelSU（`ksud`）或 Magisk 安装；安装完成后需重启。 |
 | 自动安装设置 | App 以 `system/priv-app/NoAd/NoAd.apk` 形式随模块挂载，重启后自动出现在桌面。 |
 
 ---
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.0.4.zip`（本仓库 Releases，或自行执行构建脚本生成）。
+1. 下载发布包 `NoAd-v1.0.5.zip`（本仓库 Releases，或自行执行构建脚本生成）。
 2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
 3. 安装完成后 **重启设备**。
 4. 桌面上会自动出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
@@ -45,7 +45,7 @@
 ### 更新与卸载
 
 - **更新**：在 Magisk / KernelSU 中直接刷入新版本 zip，重启即可。`/data/adb/noad/` 下的配置、规则、缓存清理记录、CA 证书、日志会保留；新版本的内置基础规则会在升级时合并（`custom-hosts.txt` 等用户规则不会被覆盖）。
-- **App 内更新**：打开 NoAd → “关于” → “检查更新”，确认后下载完整模块 ZIP 并调用 KernelSU / Magisk 安装，完成后重启。版本信息优先来自发布资产 `update.json`，不调用 GitHub API；若旧版本发布没有 `update.json`，会回退到 `/releases/latest` 重定向并按下发版本名推导资产地址。更新内容与手动刷入新版本 ZIP 相同；需要仓库可公开访问 GitHub Releases。
+- **App 内更新**：打开 NoAd → “关于” → “检查更新”。发现新版本后会弹出更新窗口，仅显示当前版本、最新版本、安装包和可滚动的更新说明；点击“下载”后下载完整模块 ZIP 并调用 KernelSU / Magisk 安装，完成后重启。版本信息优先来自发布资产 `update.json`，不调用 GitHub API；若旧版本发布没有 `update.json`，会回退到 `/releases/latest` 重定向并按下发版本名推导资产地址。更新内容与手动刷入新版本 ZIP 相同；需要仓库可公开访问 GitHub Releases。
 - **卸载**：在 Magisk / KernelSU 中移除 NoAd 模块并重启。`uninstall.sh` 会停止守护进程、撤销防火墙链、卸载 hosts/CA 挂载并删除 `/data/adb/noad`（其中包含 CA 私钥）。系统应用与系统级 CA 会在重启后消失。
 - 如果只想临时停用，关闭 App 顶部的总开关，或在 Magisk / KernelSU 中禁用模块后重启；禁用模块不会删除数据。
 
@@ -142,7 +142,7 @@
   - 总开关关闭后，系统 hosts 切回干净版本，iptables 重定向全部撤销，定时清理暂停；配置会保留。
 - **维护**：
   - `规则管理`：编辑自定义 Hosts、域名白名单、HTTPS URL 规则、HTTPS 解密绕过；保存后立即重建 hosts 并热重载。
-  - `规则集订阅`：管理外部 Hosts 规则集（名称、镜像地址、启用状态）；保存后生成 `sources.txt`，可在订阅页底部点击“立即更新 Hosts 规则”使更改立即生效。
+  - `规则集订阅`：管理外部 Hosts 规则集（名称、镜像地址、启用状态）；订阅页下方的“常用规则集”可一键添加 AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro，已添加的显示“已添加”。保存后生成 `sources.txt`，可在订阅页底部点击“立即更新 Hosts 规则”使更改立即生效。
   - `排除应用`：选择不经过 NoAd DNS/HTTPS 透明过滤的应用（Hosts 仍生效）；支持按应用名称或包名搜索，正在运行的应用会由守护进程自动刷新 UID 识别结果。
   - `立即更新 Hosts 规则`：从 `sources.txt` 拉取远程规则（失败会回退镜像；全部失败保留旧规则）。
   - `立即清理广告缓存`：无需等待 24 小时立即执行一次。
@@ -150,7 +150,7 @@
   - `NoAd Root CA` 行显示 CA 是否被系统信任与有效期。
 - **今日统计**：DNS 拦截、HTTPS 拦截（含 SNI 和 URL 拦截）、HTTP 拦截（仅大于 0 时显示）、解密检查连接数、累计清理字节数。
 - 右上角刷新按钮可手动刷新；从“规则管理”返回后也会自动刷新。
-- **关于**：显示模块版本；`检查更新` 优先读取发布资产 `update.json`（无该资产时回退到 `/releases/latest` 重定向，不调用 GitHub API）并安装最新完整模块。
+- **关于**：显示模块版本；`检查更新` 优先读取发布资产 `update.json`（无该资产时回退到 `/releases/latest` 重定向，不调用 GitHub API）。发现新版本后只显示当前版本、最新版本、安装包和可滚动的更新说明，点击“下载”安装最新完整模块。
 - 支持深色模式（跟随系统），所有对话框、开关、卡片都有深色配色。
 
 ### 规则编辑器语法
@@ -216,6 +216,7 @@ sh /data/adb/modules/noad/scripts/noad-ctl.sh apply
 ### 规则集订阅与 `sources.txt`
 
 - 订阅配置由 App 的“规则集订阅”页面管理，保存在 `subscriptions.json`。每个规则集包含名称、一个或多个 URL 与启用开关；最多 64 个规则集，每个规则集最多 16 个地址。
+- 订阅页的“常用规则集”只保存第三方列表的订阅 URL，不内置规则内容；列表由第三方维护，当前提供 AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro。若某个上游地址或镜像失效，可在规则集编辑页自行修改。
 - 保存订阅后，后台会生成 `sources.txt`：每个启用的规则集写入一行注释（名称）和一行 URL（镜像用 `|` 分隔）。App 内的“立即更新 Hosts 规则”或 CLI 的 `update-hosts` 会按此列表下载。
 - 兼容旧配置：如果 `subscriptions.json` 尚不存在，`subscriptions get` 和 App 页面会把现有 `sources.txt` 中的每个源组迁移成订阅项（名称自动推断为 AdAway、1Hosts Lite 或主机名）。首次保存后写入 `subscriptions.json`。
 - 停用的规则集保留在 `subscriptions.json` 中，但不会写入 `sources.txt`，也不参与下一次更新。
@@ -291,7 +292,7 @@ cd backend && go test ./...
 cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .
 
 # 生成 App 更新清单（发布时上传为 update.json）
-tools/make_update_manifest.py --tag v1.0.4 --notes release-notes-v1.0.4.md --dist dist
+tools/make_update_manifest.py --tag v1.0.5 --notes release-notes-v1.0.5.md --dist dist
 
 # 离线重算内置 hosts 基础表（使用 assets/ 中的快照）
 tools/rebuild_base_hosts.sh
@@ -302,7 +303,7 @@ tools/rebuild_base_hosts.sh
 - App 的版本检查优先读取发布资产 `update.json`，不会请求 `api.github.com`；发布新版本时需使用 `tools/make_update_manifest.py` 生成该文件并上传到对应 GitHub Release，同时上传 `SHA256SUMS-<tag>.txt` 供旧版本回退校验。
 - 构建脚本面向 Linux/macOS 主机。如果 Android build-tools 只有 x86_64 二进制而主机是 ARM64，可用 `qemu-x86_64-static` 包装 `aapt2` 和 `zipalign`，并通过环境变量传给 `build_apk.sh`；普通 x86_64 主机可直接使用 SDK 的 build-tools。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `104` / `1.0.4`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.4`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `105` / `1.0.5`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.5`。
 
 ### 目录结构
 
@@ -359,6 +360,7 @@ tools/rebuild_base_hosts.sh
 
 ## 更新日志
 
+- **v1.0.5**（2026-12-15）：更新提示改为仅显示当前版本、最新版本、安装包和可滚动的更新说明，新增独立“下载”按钮；外部规则集订阅页新增常用规则集（AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro）及一键添加入口。
 - **v1.0.4**（2026-12-15）：新增“排除应用”：可在维护页选择不经过 NoAd DNS/HTTPS 透明过滤的应用；后台按包名解析 UID，在防火墙链提前放行；Hosts 仍为系统级规则。新增读取已安装应用列表所需的 `QUERY_ALL_PACKAGES` 权限与排除应用选择页。
 - **v1.0.3**（2026-12-15）：App 内更新改为优先读取发布资产 `update.json`（不调用 GitHub API，缺少时回退到 `/releases/latest` 重定向）；新增 VPN / 加速器兼容开关，自动避让 VPN 接口及其所属 UID 的 DNS/HTTPS 重定向，无法识别所属 UID 时暂停透明过滤并保留 Hosts；补充更新清单生成与发布说明。
 - **v1.0.2**（2026-12-15）：新增外部规则集订阅（App 内添加/编辑/启停，多镜像地址，自动生成 `sources.txt`，旧 `sources.txt` 自动迁移）；新增 App 内 GitHub Releases 更新检查与完整模块安装（KernelSU/Magisk，SHA-256 校验）；修正防护区开关不对齐的问题；App 申请版本更新所需的 `INTERNET` 权限。仓库不再分发签名密钥，构建签名包时需自行提供密钥。
@@ -373,5 +375,7 @@ tools/rebuild_base_hosts.sh
 - 基础规则来源：
   - [1Hosts (Lite)](https://github.com/badmojr/1Hosts) — Mozilla Public License 2.0；许可证全文见 `licenses/LICENSE-1Hosts.txt`。
   - [AdAway default blocklist](https://adaway.org/hosts.txt) — Creative Commons Attribution 3.0；许可证全文见 `licenses/LICENSE-AdAway.txt`。
+  - [StevenBlack/hosts](https://github.com/StevenBlack/hosts) — MIT（常用规则集预设）。
+  - [HaGeZi DNS blocklists](https://github.com/hagezi/dns-blocklists) — GPL-3.0（常用规则集预设）。
 - 规则在运行时从规则集订阅生成的 `sources.txt` 中配置的地址下载；`assets/` 保留了构建时使用的快照。若再分发本模块，请保留上述署名与许可证。
 - 图标由用户提供的图片生成：裁剪、去白底透明化后用于 Android 自适应/传统启动图标与文档预览。
