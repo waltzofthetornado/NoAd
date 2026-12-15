@@ -4,7 +4,7 @@
 
 **NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS 域名/解密过滤**，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入并重启后，系统会自动出现一个名为 **NoAd** 的 iOS 风格设置应用，无需单独安装。
 
-> 版本 1.0.1 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.0.2 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -13,7 +13,8 @@
 | 功能 | 说明 |
 | --- | --- |
 | Hosts 规则 | 内置 **204,528** 条广告/追踪域名（1Hosts Lite + AdAway 快照），以系统级 bind mount 覆盖 `/system/etc/hosts`，可随时开关。 |
-| 远程规则更新 | 从 `sources.txt` 下载并合并规则；同一行可用 `\|` 配置备用镜像。失败时保留旧规则。默认每周自动更新一次，可在 App 内立即更新。 |
+| 规则集订阅 | 在 App 内添加、编辑、启停外部 Hosts 规则集；每个规则集支持多个 HTTP/HTTPS 镜像地址。保存后生成 `sources.txt`，并可在订阅页立即更新规则。首次升级时从已有 `sources.txt` 自动迁移。 |
+| 远程规则更新 | 从 `sources.txt`（由规则集订阅生成）下载并合并规则；同一规则集内按顺序尝试镜像，全部失败时保留旧规则。默认每周自动更新一次，也可在 App 内立即更新。 |
 | DNS 过滤 | iptables 将本机 UDP/TCP 53 重定向到 `127.0.0.1:5353` 的内置 DNS 过滤器，命中规则返回 `NXDOMAIN`。支持白名单、自定义上游、IPv4/IPv6。 |
 | HTTPS 过滤 | 三种模式：`关闭` / `域名拦截`（只读 SNI，不解密）/ `解密过滤`（本机 CA 终止 TLS，按 URL 规则过滤）。 |
 | HTTPS URL 规则 | 解密模式下按“域名/路径通配符”拦截，例如 `youtube.com/pagead/*`、`example.com/ads/*`。 |
@@ -21,14 +22,15 @@
 | 广告缓存清理 | 每 24 小时扫描 `/data/user`、`/data/user_de`、`/data/media/*/Android/data` 中的 App `cache` 目录，只删除名称符合广告 SDK 特征的子目录/文件，不碰应用数据、数据库与普通缓存。 |
 | 定时可靠性 | 上次清理时间写入 `state/cleanup.json`；即使频繁重启，也不会出现“每次开机都清一次”，离线或错过后会在下一次守护进程检查时补做。 |
 | 故障安全 | 应用重定向前后用带 fwmark 的 DNS 请求自检；重定向后再用保留测试域名 `noad-selftest.invalid` 验证本地 DNS 链路。自检失败（离线、路由策略不兼容、防火墙链被清除等）会主动撤掉重定向；守护进程每 30 秒重试，并每 60 秒做一次运行期巡检。 |
-| 设置 App | iOS 分组列表风格，支持浅色/深色模式、自定义 iOS 开关、底部操作表、三个 HTTPS 模式选择、规则编辑器、统计、CA 导出。App 无网络权限，所有系统操作通过 `su` 调用固定控制脚本。 |
+| 设置 App | iOS 分组列表风格，支持浅色/深色模式、自定义 iOS 开关、底部操作表、三个 HTTPS 模式选择、规则编辑器、规则集订阅、统计、CA 导出。App 仅申请版本更新所需的 `INTERNET` 权限；所有系统操作通过 `su` 调用固定控制脚本。 |
+| App 内更新 | 在 App 的“关于”中检查 GitHub Releases 最新版本，校验 SHA-256 后下载完整模块 ZIP，调用 KernelSU（`ksud`）或 Magisk 安装；安装完成后需重启。 |
 | 自动安装设置 | App 以 `system/priv-app/NoAd/NoAd.apk` 形式随模块挂载，重启后自动出现在桌面。 |
 
 ---
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.0.1.zip`（本仓库 `dist/` 目录，或自行执行构建脚本生成）。
+1. 下载发布包 `NoAd-v1.0.2.zip`（本仓库 Releases，或自行执行构建脚本生成）。
 2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
 3. 安装完成后 **重启设备**。
 4. 桌面上会自动出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
@@ -36,11 +38,12 @@
 
 > 模块不修改真实 `/system` 分区；移除模块并重启即可恢复原状。
 >
-> KernelSU 解压模块文件时会统一使用 `0644` 权限，v1.0.1 的安装脚本会先设置后端执行权限再检查。若要让模块内的 `system/priv-app/NoAd/NoAd.apk` 出现在桌面，还需要安装提供 system 挂载的 metamodule（如 meta-overlayfs）；否则内置设置 App 可能不会出现。
+> KernelSU 解压模块文件时会统一使用 `0644` 权限，模块的安装脚本会先设置后端执行权限再检查。若要让模块内的 `system/priv-app/NoAd/NoAd.apk` 出现在桌面，还需要安装提供 system 挂载的 metamodule（如 meta-overlayfs）；否则内置设置 App 可能不会出现。
 
 ### 更新与卸载
 
 - **更新**：在 Magisk / KernelSU 中直接刷入新版本 zip，重启即可。`/data/adb/noad/` 下的配置、规则、缓存清理记录、CA 证书、日志会保留；新版本的内置基础规则会在升级时合并（`custom-hosts.txt` 等用户规则不会被覆盖）。
+- **App 内更新**：打开 NoAd → “关于” → “检查更新”，确认后下载完整模块 ZIP 并调用 KernelSU / Magisk 安装，完成后重启。更新内容与手动刷入新版本 ZIP 相同；需要仓库可公开访问 GitHub Releases。
 - **卸载**：在 Magisk / KernelSU 中移除 NoAd 模块并重启。`uninstall.sh` 会停止守护进程、撤销防火墙链、卸载 hosts/CA 挂载并删除 `/data/adb/noad`（其中包含 CA 私钥）。系统应用与系统级 CA 会在重启后消失。
 - 如果只想临时停用，关闭 App 顶部的总开关，或在 Magisk / KernelSU 中禁用模块后重启；禁用模块不会删除数据。
 
@@ -134,12 +137,14 @@
   - 总开关关闭后，系统 hosts 切回干净版本，iptables 重定向全部撤销，定时清理暂停；配置会保留。
 - **维护**：
   - `规则管理`：编辑自定义 Hosts、域名白名单、HTTPS URL 规则、HTTPS 解密绕过；保存后立即重建 hosts 并热重载。
+  - `规则集订阅`：管理外部 Hosts 规则集（名称、镜像地址、启用状态）；保存后生成 `sources.txt`，可在订阅页底部点击“立即更新 Hosts 规则”使更改立即生效。
   - `立即更新 Hosts 规则`：从 `sources.txt` 拉取远程规则（失败会回退镜像；全部失败保留旧规则）。
   - `立即清理广告缓存`：无需等待 24 小时立即执行一次。
   - `导出 CA 证书`：输出到 `/sdcard/Download/NoAd-CA.crt`，用于其它工具/设备手动信任。
   - `NoAd Root CA` 行显示 CA 是否被系统信任与有效期。
 - **今日统计**：DNS 拦截、HTTPS 拦截（含 SNI 和 URL 拦截）、HTTP 拦截（仅大于 0 时显示）、解密检查连接数、累计清理字节数。
 - 右上角刷新按钮可手动刷新；从“规则管理”返回后也会自动刷新。
+- **关于**：显示模块版本；`检查更新` 从 GitHub Releases 检查并安装最新完整模块。
 - 支持深色模式（跟随系统），所有对话框、开关、卡片都有深色配色。
 
 ### 规则编辑器语法
@@ -170,7 +175,8 @@
 | `allowlist.txt` | 域名白名单。 |
 | `url-rules.txt` | HTTPS URL 规则。 |
 | `https-bypass.txt` | HTTPS 解密绕过列表。 |
-| `sources.txt` | 远程规则源列表（每行一个源，可用 `\|` 或空格分隔备用地址）。 |
+| `subscriptions.json` | 规则集订阅配置（0600）：`{"subscriptions":[{"name","urls","enabled"}]}`；不存在时从旧 `sources.txt` 自动迁移。 |
+| `sources.txt` | 由启用的规则集生成的运行时规则源列表；每个规则集一行注释（名称）和一行 URL（镜像用 `\|` 分隔）。 |
 | `cleanup-skip.txt` | 清理时额外跳过的包名（支持 `*`）。 |
 | `certs/ca.crt`、`ca.key`、`ca.hash` | 本机 Root CA；私钥 0600；`ca.hash` 是 Android CA 存储使用的旧式 subject hash。 |
 | `scripts/` | 运行时使用的 `mounts.sh`、`init-data.sh`、`noad-ctl.sh` 副本。 |
@@ -199,12 +205,15 @@ export NOAD_DATA_DIR=/data/adb/noad NOAD_MODULE_DIR=/data/adb/modules/noad
 sh /data/adb/modules/noad/scripts/noad-ctl.sh apply
 ```
 
-### `sources.txt`
+### 规则集订阅与 `sources.txt`
 
-- 不可用行以 `#` 注释；同一行可用 `|` 或空格写多个 URL，按顺序尝试，全部失败才算该源失败。
-- 内置初始规则是 1Hosts Lite 与 AdAway 在构建时的快照；首次运行时不会减少或覆盖基础规则。`hosts_auto_update` 到期后才会联网刷新。
-- 默认源顺序：AdAway → 1Hosts Lite（jsDelivr 优先，GitHub raw 回退）。
-- 更新失败会保留现有活动规则与远程缓存，并在 App 中显示失败原因与失败源。
+- 订阅配置由 App 的“规则集订阅”页面管理，保存在 `subscriptions.json`。每个规则集包含名称、一个或多个 URL 与启用开关；最多 64 个规则集，每个规则集最多 16 个地址。
+- 保存订阅后，后台会生成 `sources.txt`：每个启用的规则集写入一行注释（名称）和一行 URL（镜像用 `|` 分隔）。App 内的“立即更新 Hosts 规则”或 CLI 的 `update-hosts` 会按此列表下载。
+- 兼容旧配置：如果 `subscriptions.json` 尚不存在，`subscriptions get` 和 App 页面会把现有 `sources.txt` 中的每个源组迁移成订阅项（名称自动推断为 AdAway、1Hosts Lite 或主机名）。首次保存后写入 `subscriptions.json`。
+- 停用的规则集保留在 `subscriptions.json` 中，但不会写入 `sources.txt`，也不参与下一次更新。
+- 同一规则集的镜像按顺序尝试，全部失败才算该源失败；更新失败会保留现有远程缓存和活动规则，并在 App 中显示错误。
+- 内置初始规则是 1Hosts Lite 与 AdAway 在构建时的快照；首次运行时不会减少或覆盖基础规则。默认源顺序为 AdAway → 1Hosts Lite（jsDelivr 优先，GitHub raw 回退），来自模块自带的初始 `sources.txt`。
+- 注意：`sources.txt` 现在由订阅配置生成。手动修改 `sources.txt` 会在下一次订阅保存时被覆盖；请使用 App 或 `subscriptions-set` 管理订阅。
 
 ### 小工具
 
@@ -215,6 +224,8 @@ sh /data/adb/modules/noad/scripts/noad-ctl.sh apply
 | `sh .../noad-ctl.sh update-hosts` | 立即联网更新规则。 |
 | `sh .../noad-ctl.sh clean-now` | 立即清理广告缓存。 |
 | `sh .../noad-ctl.sh rules-get` | 以 JSON 返回四份规则文件内容。 |
+| `sh .../noad-ctl.sh subscriptions-get` | 以 JSON 返回规则集订阅列表。 |
+| `sh .../noad-ctl.sh subscriptions-set <file>` | 从 JSON 文件保存规则集订阅并生成 `sources.txt`。 |
 | `sh .../noad-ctl.sh export-ca` | 导出 CA 到 `Download/NoAd-CA.crt`。 |
 | 在 Magisk 模块页点“操作” | 执行 `action.sh`，立即清理缓存并输出摘要。 |
 
@@ -276,10 +287,10 @@ tools/rebuild_base_hosts.sh
 ```
 
 - 默认从 `ANDROID_SDK_ROOT`/`ANDROID_HOME` 或 `~/Android/Sdk` 查找 `platforms/android-*/android.jar` 与最新的 `build-tools`。也可用环境变量覆盖：`ANDROID_JAR`、`BUILD_TOOLS`、`AAPT2`、`ZIPALIGN`、`D8_JAR`、`APKSIGNER_JAR`。
-- 签名密钥在 `app/keystore/noad-release.jks`，密码在 `tools/keystore.properties`。这是本项目本地发布密钥（用于保证同包名后续版本签名一致），**不是** Google Play 密钥；若要公开分发请替换为你自己的密钥并妥善保管。
-- 本项目的构建环境是 ARM64 Linux 容器，官方 Android build-tools 只有 x86_64 二进制；因此这里通过 `qemu-x86_64-static` 包装器运行 `aapt2` 和 `zipalign`，并用环境变量把它们传给 `build_apk.sh`。普通 x86_64 主机直接用 SDK 的 build-tools 即可，无需包装器。
+- **签名密钥不随仓库分发。** 构建签名 APK 时，通过环境变量 `KEYSTORE` / `KS_PASS` / `KEY_ALIAS` / `KEY_PASS` 提供密钥，或复制 `tools/keystore.properties.example` 为 `tools/keystore.properties` 并填写本地密钥信息（该文件已被 `.gitignore` 排除）。要维持已有安装的升级兼容性，后续版本必须使用与旧版本相同的签名证书；请自行安全保管密钥。
+- 构建脚本面向 Linux/macOS 主机。如果 Android build-tools 只有 x86_64 二进制而主机是 ARM64，可用 `qemu-x86_64-static` 包装 `aapt2` 和 `zipalign`，并通过环境变量传给 `build_apk.sh`；普通 x86_64 主机可直接使用 SDK 的 build-tools。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `101` / `1.0.1`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.1`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `102` / `1.0.2`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.2`。
 
 ### 目录结构
 
@@ -288,8 +299,7 @@ tools/rebuild_base_hosts.sh
 ├── app/                  Android 设置应用源码与图标资源（无 AndroidX）
 │   ├── src/com/noad/app/
 │   ├── res/
-│   ├── AndroidManifest.xml
-│   └── keystore/         本地签名密钥
+│   └── AndroidManifest.xml
 ├── backend/              Go 后端（hosts/DNS/HTTPS/防火墙/清理/守护进程）
 ├── module/               Magisk / KernelSU 模块源文件（最终会打成 ZIP）
 │   ├── config/           默认配置、规则源、基础 hosts、URL/绕过规则
@@ -310,11 +320,11 @@ tools/rebuild_base_hosts.sh
 
 ## 测试与验证状态
 
-- 后端自动化测试（`go test ./...`）覆盖：域名解析/规则严格校验/白名单优先级、URL 通配规则、hosts 离线构建、广告缓存识别与真实临时目录清理、DNS 服务器拦截与转发、TLS ClientHello 解析、HTTPS `sni` 透传、`mitm` 解密与 URL 拦截、HTTP 明文 URL 过滤。
+- 后端自动化测试（`go test ./...`）覆盖：域名解析/规则严格校验/白名单优先级、URL 通配规则、hosts 离线构建、规则集订阅迁移/校验/保存、广告缓存识别与真实临时目录清理、DNS 服务器拦截与转发、TLS ClientHello 解析、HTTPS `sni` 透传、`mitm` 解密与 URL 拦截、HTTP 明文 URL 过滤。
 - 真实规则源下载测试（`NOAD_NET_TEST=1`）覆盖了 AdAway 拉取与合并；生产默认源中的 1Hosts jsDelivr/GitHub 镜像逻辑与其一致。
 - APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。
 - 模块 ZIP 已通过 `unzip -t` 完整性检查。
-- **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 重启 → 系统 CA 信任 → 桌面 App 启动”的端到端验证。Android 14+ 的 APEX 证书挂载、zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
+- **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 重启 → 系统 CA 信任 → 桌面 App 启动”的端到端验证，也未在真机上验证 App 内更新安装和订阅页的网络流程。Android 14+ 的 APEX 证书挂载、zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
 
 ---
 
@@ -329,11 +339,14 @@ tools/rebuild_base_hosts.sh
 - 204,528 条基础规则会在守护进程中解析为内存结构（约几十 MB 量级），极低内存设备可能在加载时被系统回收；此时服务循环会重启后端，必要时可精简 `hosts.base` 或改用更小的规则源。
 - 页面布局为固定竖屏；横屏/折叠屏大屏未专门适配。
 - 本机 CA 被系统信任时，所有应用都会信任它；启用模块即表示你接受这一安全权衡。
+- App 内版本更新需要仓库公开且设备能访问 GitHub Releases；网络不可用时仍可手动下载 ZIP 刷入。更新安装的是完整模块，需由 KernelSU/Magisk 执行并重启。
+- 规则集订阅的实际下载由 root 后端执行；同一规则集的多个镜像按配置顺序尝试，失败时保留已有规则缓存。
 
 ---
 
 ## 更新日志
 
+- **v1.0.2**（2026-12-15）：新增外部规则集订阅（App 内添加/编辑/启停，多镜像地址，自动生成 `sources.txt`，旧 `sources.txt` 自动迁移）；新增 App 内 GitHub Releases 更新检查与完整模块安装（KernelSU/Magisk，SHA-256 校验）；修正防护区开关不对齐的问题；App 申请版本更新所需的 `INTERNET` 权限。仓库不再分发签名密钥，构建签名包时需自行提供密钥。
 - **v1.0.1**（2026-12-15）：修复 KernelSU 安装时因模块文件被设为 `0644` 导致安装脚本误报“没有可用的 NoAd 后端”并中止的问题；统一 ABI 识别与映射，新增 `module/scripts/abi.sh`；重新构建 APK 与三架构后端；补充 KernelSU 安装说明。
 - **v1.0.0**：首个发布版本。
 
@@ -345,5 +358,5 @@ tools/rebuild_base_hosts.sh
 - 基础规则来源：
   - [1Hosts (Lite)](https://github.com/badmojr/1Hosts) — Mozilla Public License 2.0；许可证全文见 `licenses/LICENSE-1Hosts.txt`。
   - [AdAway default blocklist](https://adaway.org/hosts.txt) — Creative Commons Attribution 3.0；许可证全文见 `licenses/LICENSE-AdAway.txt`。
-- 规则在运行时从 `sources.txt` 中配置的地址下载；`assets/` 保留了构建时使用的快照。若再分发本模块，请保留上述署名与许可证。
+- 规则在运行时从规则集订阅生成的 `sources.txt` 中配置的地址下载；`assets/` 保留了构建时使用的快照。若再分发本模块，请保留上述署名与许可证。
 - 图标由用户提供的图片生成：裁剪、去白底透明化后用于 Android 自适应/传统启动图标与文档预览。

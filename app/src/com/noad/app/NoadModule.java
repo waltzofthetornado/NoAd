@@ -2,6 +2,7 @@ package com.noad.app;
 
 import android.content.Context;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -140,6 +141,27 @@ final class NoadModule {
             }, 240, callback);
         } catch (Exception e) {
             callback.onJson(null, "写入临时规则文件失败：" + e.getMessage());
+        }
+    }
+
+    static void fetchSubscriptions(JsonCallback callback) {
+        runCtl("subscriptions-get", null, 60, callback);
+    }
+
+    static void saveSubscriptions(Context context, JSONArray subscriptions, JsonCallback callback) {
+        try {
+            File dir = context.getCacheDir();
+            if (!dir.exists() && !dir.mkdirs()) {
+                callback.onJson(null, "无法创建缓存目录");
+                return;
+            }
+            File file = new File(dir, "noad-subscriptions.json");
+            JSONObject payload = new JSONObject();
+            payload.put("subscriptions", subscriptions == null ? new JSONArray() : subscriptions);
+            writeText(file, payload.toString());
+            runCtl("subscriptions-set", new String[]{file.getAbsolutePath()}, 120, callback);
+        } catch (Exception e) {
+            callback.onJson(null, "写入临时订阅文件失败：" + e.getMessage());
         }
     }
 

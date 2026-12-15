@@ -1,2 +1,6 @@
 build/
 *.log
+app/keystore/
+tools/keystore.properties
+*.jks
+*.keystore

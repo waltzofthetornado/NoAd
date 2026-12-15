@@ -425,7 +425,7 @@ public class MainActivity extends Activity {
         });
         httpsSwitch.setContentDescription("HTTPS 过滤开关");
         View httpsRow = Ui.row(this, R.drawable.ic_lock, R.color.green, "HTTPS 过滤", httpsSubtitle(),
-                httpsSwitch, true, modify, v -> showHttpsChooser());
+                httpsSwitch, false, modify, v -> showHttpsChooser());
         addRow(card, httpsRow, false);
 
         // Ad cache cleanup
@@ -504,6 +504,13 @@ public class MainActivity extends Activity {
                     startActivityForResult(new Intent(this, RulesActivity.class), REQ_RULES);
                 }), true);
 
+        addRow(card, Ui.row(this, R.drawable.ic_globe, R.color.blue, "规则集订阅",
+                "管理外部规则集订阅与镜像地址", null, true, maintain,
+                v -> {
+                    if (!canMaintain()) return;
+                    startActivity(new Intent(this, SubscriptionsActivity.class));
+                }), false);
+
         String updateSub = status.hosts.lastUpdateUnix > 0
                 ? "从 sources.txt 更新 · 上次 " + relativeTime(status.hosts.lastUpdateUnix)
                 : "从 sources.txt 下载并合并规则";
@@ -558,12 +565,15 @@ public class MainActivity extends Activity {
         String version = status.moduleVersion == null || status.moduleVersion.isEmpty() ? "" : " " + status.moduleVersion;
         addRow(card, Ui.row(this, R.drawable.ic_info, R.color.blue, "NoAd" + version,
                 "Magisk 模块 · Hosts / DNS / TLS 过滤 · 广告缓存清理", null, false, true, null), true);
+        addRow(card, Ui.row(this, R.drawable.ic_download, R.color.blue, "检查更新",
+                "从 GitHub Releases 获取最新模块", null, true, canMaintain(),
+                v -> checkForUpdates()), false);
         content.addView(card);
     }
 
     private void addFooter() {
         TextView footer = Ui.text(this,
-                "NoAd 不上传任何数据。规则更新只会访问 sources.txt 中列出的主机。\n"
+                "NoAd 不上传任何应用数据。规则更新与规则集订阅只会访问你配置的地址；版本更新只会访问 GitHub Releases。\n"
                         + "启用 HTTPS 解密前请阅读规则管理中的说明，部分应用可能因证书固定而无法联网。",
                 12f, R.color.tertiary, Ui.regular(this));
         footer.setGravity(Gravity.CENTER);
@@ -737,6 +747,70 @@ public class MainActivity extends Activity {
                         + "\n\n请妥善保管此文件。任何安装并信任它的设备都应视为可被解密 HTTPS。";
             }
             IosDialog.showAlert(this, title, msg, "好", null);
+        });
+    }
+
+    private void checkForUpdates() {
+        if (!canMaintain()) return;
+        beginLongAction("正在检查更新…");
+        AppUpdater.checkLatest((release, error) -> {
+            if (isFinishing() || isDestroyed()) return;
+            endLongAction();
+            if (error != null || release == null) {
+                IosDialog.showAlert(this, "检查更新失败",
+                        error == null ? "未知错误" : error, "好", null);
+                return;
+            }
+            String current = status.moduleVersion == null ? "" : status.moduleVersion;
+            if (!AppUpdater.isNewer(release.tagName, current)) {
+                IosDialog.showAlert(this, "已是最新版本",
+                        "当前版本：" + (current.isEmpty() ? "未知" : current)
+                                + (release.tagName.isEmpty() ? "" : "\n最新版本：" + release.tagName),
+                        "好", null);
+                return;
+            }
+            String notes = release.body == null ? "" : release.body.trim();
+            if (notes.length() > 1200) notes = notes.substring(0, 1200) + "…";
+            String msg = "当前版本：" + (current.isEmpty() ? "未知" : current)
+                    + "\n新版本：" + release.tagName
+                    + "\n安装包：" + release.assetName
+                    + (release.size > 0 ? "（" + bytes(release.size) + "）" : "")
+                    + (notes.isEmpty() ? "" : "\n\n更新说明：\n" + notes)
+                    + (release.htmlUrl.isEmpty() ? "" : "\n\n发布页：" + release.htmlUrl)
+                    + "\n\n将下载完整模块并调用 KernelSU / Magisk 安装，完成后需要重启设备。";
+            IosDialog.showConfirm(this, "发现新版本", msg, "下载并安装", "稍后", false,
+                    () -> downloadUpdate(release));
+        });
+    }
+
+    private void downloadUpdate(AppUpdater.Release release) {
+        if (!canMaintain()) return;
+        beginLongAction("正在下载更新…");
+        AppUpdater.download(this, release, (file, error) -> {
+            if (isFinishing() || isDestroyed()) return;
+            endLongAction();
+            if (error != null || file == null) {
+                IosDialog.showAlert(this, "下载更新失败",
+                        error == null ? "未知错误" : error, "好", null);
+                return;
+            }
+            beginLongAction("正在安装模块更新…");
+            AppUpdater.installModule(this, file, (output, installError) -> {
+                if (isFinishing() || isDestroyed()) return;
+                endLongAction();
+                if (installError != null) {
+                    String detail = installError;
+                    if (output != null && !output.trim().isEmpty()) {
+                        detail += "\n\n" + shorten(output.trim(), 500);
+                    }
+                    IosDialog.showAlert(this, "安装更新失败", detail, "好", null);
+                    return;
+                }
+                file.delete();
+                IosDialog.showAlert(this, "安装完成",
+                        "NoAd " + release.tagName + " 已安装。\n请重启设备以完成更新。",
+                        "好", null);
+            });
         });
     }
 

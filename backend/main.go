@@ -24,6 +24,8 @@ func main() {
 		code = cmdHosts(args)
 	case "rules":
 		code = cmdRules(args)
+	case "subscriptions":
+		code = cmdSubscriptions(args)
 	case "clean":
 		code = cmdClean(args)
 	case "ca":
@@ -52,6 +54,7 @@ Usage:
   noad config get KEY | config set KEY VALUE
   noad hosts build [--fetch|--offline] | hosts count
   noad rules get | rules install --custom-hosts F --allowlist F --url-rules F --bypass F
+  noad subscriptions get | subscriptions set FILE
   noad clean [--dry-run] [--human]
   noad ca init | ca info | ca export --dest PATH
   noad firewall cleanup

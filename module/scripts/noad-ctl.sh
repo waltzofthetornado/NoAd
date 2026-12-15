@@ -67,6 +67,16 @@ case "$1" in
     [ "$rc" -eq 0 ] && notify_daemon
     exit "$rc"
     ;;
+  subscriptions-get|subs-get)
+    exec "$BIN" subscriptions get
+    ;;
+  subscriptions-set|subs-set)
+    [ "$#" -eq 2 ] || fail "usage: subscriptions-set FILE"
+    "$BIN" subscriptions set "$2"
+    rc=$?
+    [ "$rc" -eq 0 ] && notify_daemon
+    exit "$rc"
+    ;;
   ca-info)
     exec "$BIN" ca info
     ;;

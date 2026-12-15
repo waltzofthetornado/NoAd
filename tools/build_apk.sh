@@ -5,6 +5,10 @@
 # Optional environment overrides:
 #   ANDROID_JAR, BUILD_TOOLS, AAPT2, ZIPALIGN, D8_JAR, APKSIGNER_JAR,
 #   KEYSTORE, KS_PASS, KEY_ALIAS, KEY_PASS
+#
+# Signing material is intentionally not stored in this repository. Provide the
+# signing key through the environment, or create an untracked
+# tools/keystore.properties from tools/keystore.properties.example.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -36,6 +40,7 @@ uname -s | grep -qi linux || { echo "error: this build script currently targets 
 VERSION_NAME="$(sed -n 's/^version=//p' "$ROOT/module/module.prop" | head -1)"
 VERSION_CODE="$(sed -n 's/^versionCode=//p' "$ROOT/module/module.prop" | head -1)"
 if [ -z "${KEYSTORE:-}" ]; then
+  # Local, untracked signing setup. Neither path is present in a fresh checkout.
   KEYSTORE="$ROOT/app/keystore/noad-release.jks"
   if [ -f "$ROOT/tools/keystore.properties" ]; then
     # shellcheck disable=SC1091
