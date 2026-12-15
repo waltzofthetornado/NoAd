@@ -2,9 +2,9 @@
 
 ![NoAd 应用图标](docs/icon.png)
 
-**NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS 域名/解密过滤**，可按应用排除 DNS/HTTPS 透明过滤，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入并重启后，系统会自动出现一个名为 **NoAd** 的 iOS 风格设置应用，无需单独安装。
+**NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS 域名/解密过滤**，可按应用排除 DNS/HTTPS 透明过滤，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入时和开机后，模块会自动安装/更新名为 **NoAd** 的 iOS 风格设置应用，无需手动安装；重启后它也会作为系统应用出现。
 
-> 版本 1.0.6 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.0.7 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -16,7 +16,7 @@
 | 规则集订阅 | 在 App 内添加、编辑、启停外部 Hosts 规则集；每个规则集支持多个 HTTP/HTTPS 镜像地址。订阅页提供常用规则集（AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro）一键添加。保存后生成 `sources.txt`，并可在订阅页立即更新规则。首次升级时从已有 `sources.txt` 自动迁移。 |
 | 远程规则更新 | 从 `sources.txt`（由规则集订阅生成）下载并合并规则；同一规则集内按顺序尝试镜像，全部失败时保留旧规则。默认每周自动更新一次，也可在 App 内立即更新。 |
 | DNS 过滤 | iptables 将本机 UDP/TCP 53 重定向到 `127.0.0.1:5353` 的内置 DNS 过滤器，命中规则返回 `NXDOMAIN`。支持白名单、自定义上游、IPv4/IPv6。 |
-| VPN / 加速器兼容 | 自动检测 VPN 或加速器接口，按接口及其所属应用的 UID 绕开 DNS/HTTPS 透明重定向；无法确定所属 UID 时暂停透明过滤并保留 Hosts 过滤，避免抢占 VPN/加速器流量。默认开启。 |
+| VPN / 加速器兼容 | 自动检测 VPN 或加速器接口及其所属应用，按**所属应用 UID** 绕开 DNS/HTTPS 透明重定向（不再按整个 VPN 接口放行，避免误放行其他应用）；无法确定所属 UID 时暂停透明过滤并保留 Hosts 过滤。默认开启。 |
 | 排除应用 | 在 App 的“维护 → 排除应用”中选择要放行的应用；后台将包名解析为 UID，并在 DNS/HTTPS 透明过滤链中提前放行。Hosts 仍为系统级规则，无法按应用排除。 |
 | HTTPS 过滤 | 三种模式：`关闭` / `域名拦截`（只读 SNI，不解密）/ `解密过滤`（本机 CA 终止 TLS，按 URL 规则过滤）。 |
 | HTTPS URL 规则 | 解密模式下按“域名/路径通配符”拦截，例如 `youtube.com/pagead/*`、`example.com/ads/*`。 |
@@ -26,25 +26,25 @@
 | 故障安全 | 应用重定向前后用带 fwmark 的 DNS 请求自检；重定向后再用保留测试域名 `noad-selftest.invalid` 验证本地 DNS 链路。自检失败（离线、路由策略不兼容、防火墙链被清除等）会主动撤掉重定向；守护进程每 30 秒重试，并每 60 秒做一次运行期巡检。后台守护进程使用单实例锁，重复启动的实例会直接退出，不会争抢 `5353`/`18443` 本地端口或清理当前实例已生效的重定向。 |
 | 设置 App | iOS 分组列表风格，支持浅色/深色模式、自定义 iOS 开关、底部操作表、三个 HTTPS 模式选择、规则编辑器、规则集订阅、排除应用、统计、CA 导出。App 仅申请版本更新所需的 `INTERNET` 权限和读取已安装应用列表所需的 `QUERY_ALL_PACKAGES` 权限；所有系统操作通过 `su` 调用固定控制脚本。 |
 | App 内更新 | 在 App 的“关于”中检查 GitHub Releases 最新版本：优先读取发布资产 `update.json`（不调用会限流的 GitHub API），缺失时回退到 `/releases/latest` 重定向；发现新版本时仅显示当前版本、最新版本、安装包和可滚动的更新说明，点击“下载”后校验 SHA-256 并下载完整模块 ZIP，调用 KernelSU（`ksud`）或 Magisk 安装；安装完成后需重启。 |
-| 自动安装设置 | App 以 `system/priv-app/NoAd/NoAd.apk` 形式随模块挂载，重启后自动出现在桌面。 |
+| 自动安装设置 | 安装脚本与开机服务调用 `scripts/install-apk.sh`，通过 Android 包管理器 `pm install -r` 自动安装/更新内置 APK；已安装版本的 `versionCode` 不低于模块版本时跳过。日志写入 `/data/adb/noad/log/apk-install.log`，失败时由开机服务重试。 |
 
 ---
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.0.6.zip`（本仓库 Releases，或自行执行构建脚本生成）。
+1. 下载发布包 `NoAd-v1.0.7.zip`（本仓库 Releases，或自行执行构建脚本生成）。
 2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
-3. 安装完成后 **重启设备**。
-4. 桌面上会自动出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
+3. 安装完成后 **重启设备**。刷入脚本会尝试通过 `pm install -r` 立即安装/更新内置 NoAd 设置应用；若刷入环境无法使用 `pm`，开机的 `service.sh` 会自动重试，日志在 `/data/adb/noad/log/apk-install.log`。
+4. 桌面会出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
 5. 打开后查看顶部状态卡片，确认“保护已开启”。如果 DNS/HTTPS 的自检因开机时网络尚未就绪而暂未通过，等网络连接后数秒到 30 秒会自动恢复；也可点击右上角刷新。
 
 > 模块不修改真实 `/system` 分区；移除模块并重启即可恢复原状。
 >
-> KernelSU 解压模块文件时会统一使用 `0644` 权限，模块的安装脚本会先设置后端执行权限再检查。若要让模块内的 `system/priv-app/NoAd/NoAd.apk` 出现在桌面，还需要安装提供 system 挂载的 metamodule（如 meta-overlayfs）；否则内置设置 App 可能不会出现。
+> KernelSU 解压模块文件时会统一使用 `0644` 权限，模块的安装脚本会先设置后端执行权限再检查。内置 APK 会由自动安装脚本通过包管理器安装；若要让 `system/priv-app/NoAd/NoAd.apk` 以系统应用形式直接挂载，可安装提供 system 挂载的 metamodule（如 meta-overlayfs）。自动安装失败时，开机服务会再次尝试。
 
 ### 更新与卸载
 
-- **更新**：在 Magisk / KernelSU 中直接刷入新版本 zip，重启即可。`/data/adb/noad/` 下的配置、规则、缓存清理记录、CA 证书、日志会保留；新版本的内置基础规则会在升级时合并（`custom-hosts.txt` 等用户规则不会被覆盖）。更新后请务必重启：旧版本的守护进程不会在安装过程中自动停止，未重启时可能继续占用 `5353`/`18443` 端口。
+- **更新**：在 Magisk / KernelSU 中直接刷入新版本 zip，重启即可。刷入脚本和开机服务会自动安装/更新内置 APK（`pm install -r`，已是最新版本时跳过；安装日志见 `/data/adb/noad/log/apk-install.log`）。`/data/adb/noad/` 下的配置、规则、缓存清理记录、CA 证书、日志会保留；新版本的内置基础规则会在升级时合并（`custom-hosts.txt` 等用户规则不会被覆盖）。更新后请务必重启：旧版本的守护进程不会在安装过程中自动停止，未重启时可能继续占用 `5353`/`18443` 端口。
 - **App 内更新**：打开 NoAd → “关于” → “检查更新”。发现新版本后会弹出更新窗口，仅显示当前版本、最新版本、安装包和可滚动的更新说明；点击“下载”后下载完整模块 ZIP 并调用 KernelSU / Magisk 安装，完成后重启。版本信息优先来自发布资产 `update.json`，不调用 GitHub API；若旧版本发布没有 `update.json`，会回退到 `/releases/latest` 重定向并按下发版本名推导资产地址。更新内容与手动刷入新版本 ZIP 相同；需要仓库可公开访问 GitHub Releases。
 - **卸载**：在 Magisk / KernelSU 中移除 NoAd 模块并重启。`uninstall.sh` 会停止守护进程、撤销防火墙链、卸载 hosts/CA 挂载并删除 `/data/adb/noad`（其中包含 CA 私钥）。系统应用与系统级 CA 会在重启后消失。
 - 如果只想临时停用，关闭 App 顶部的总开关，或在 Magisk / KernelSU 中禁用模块后重启；禁用模块不会删除数据。
@@ -78,16 +78,16 @@
 - 只有标记为 `0x04000000` 的 NoAd 自身出站 DNS/HTTP(S) 套接字绕过重定向；这是高位的非网络选择 fwmark，不改变 Android 的默认网络选择。重定向前后与运行期都有自检，见上文。
 - 启用 HTTPS 过滤时，UDP 443（QUIC）会被拒绝，促使客户端回退到 TCP/TLS。这只在 HTTPS 过滤开启时生效。
 - DNS/HTTPS 只监听 `127.0.0.1`/`::1`，不向局域网暴露。
-- 启用 VPN / 加速器兼容时，守护进程会识别常见 VPN 接口（`tun`、`ppp`、`wg`、`ipsec` 等）及其所属应用的 UID，并在 iptables 链顶部插入 `-o <iface>` 与 `-m owner --uid-owner <uid>` 的 `RETURN` 规则，使 VPN/加速器流量绕过 DNS/HTTPS 重定向与 QUIC 拒绝。无法解析所属 UID，或系统不支持 owner match 时，透明过滤会暂停（Hosts 过滤继续），状态显示在 App 中。
+- 启用 VPN / 加速器兼容时，守护进程会识别常见 VPN 接口（`tun`、`ppp`、`wg`、`ipsec` 等）及其所属应用的 UID，并在 iptables 链顶部插入 `-m owner --uid-owner <uid>` 的 `RETURN` 规则，使 VPN/加速器应用自身的流量绕过 DNS/HTTPS 重定向与 QUIC 拒绝；其他应用的流量仍按规则过滤。无法解析所属 UID，或系统不支持 owner match 时，透明过滤会暂停（Hosts 过滤继续），状态显示在 App 中。
 - 在 App 的“维护 → 排除应用”中选择的应用，会解析为各用户下的 UID，并在 iptables nat/filter 链顶部插入 `-m owner --uid-owner <uid>` 的 `RETURN` 规则，使这些应用绕过 DNS/HTTPS 重定向与 QUIC 拒绝。Hosts 是系统级挂载，无法按应用排除；有排除项但系统不支持 owner match 时，透明过滤会暂停以保留这些应用的连通性。
 
 ### 启动阶段
 
 | 阶段 | 文件 | 动作 |
 | --- | --- | --- |
-| Magisk 安装 | `customize.sh` → `scripts/init-data.sh` | 复制后端，初始化默认配置/规则，生成独立 Root CA（RSA 2048，10 年），构建初始 hosts。 |
+| Magisk 安装 | `customize.sh` → `scripts/init-data.sh` → `scripts/install-apk.sh` | 复制后端，初始化默认配置/规则，生成独立 Root CA（RSA 2048，10 年），构建初始 hosts，并尝试通过 `pm install -r` 安装/更新内置设置应用。 |
 | post-fs-data | `post-fs-data.sh` → `scripts/init-data.sh` → `scripts/mounts.sh boot` | 初始化尚未完成的数据；bind mount hosts 与合并后的系统 CA 存储（`/apex/com.android.conscrypt/cacerts` 以及 `/system/etc/security/cacerts`），保证 zygote 启动前生效。 |
-| late_start service | `service.sh` → `noad daemon` | 启动后台服务；每次异常退出最多等待 3 秒后重启，并先清理遗留防火墙链。 |
+| late_start service | `service.sh` → `scripts/init-data.sh` → `scripts/install-apk.sh` → `noad daemon` | 启动后台服务；每次异常退出最多等待 3 秒后重启，并先清理遗留防火墙链；同时重试安装/更新内置设置应用。 |
 | 守护进程运行期 | `noad daemon` | 应用 iptables 链、监听配置/规则变化、自检、自动更新、24h 清理、将 hosts/CA 同步到 zygote 命名空间（Android 14+ 私有 APEX 挂载兼容）。 |
 
 ### Hosts 过滤
@@ -102,7 +102,7 @@
 - 规则匹配顺序：**先白名单，后拦截**；匹配域名本身及其父级后缀。
 - 命中时返回 `NXDOMAIN`（所有查询类型）；未命中则把原始查询（含 EDNS）转发给配置的上游，支持 UDP 与 TCP 回退。
 - 默认上游：`223.5.5.5`、`119.29.29.29`、`1.1.1.1`、`8.8.8.8`。
-- 该功能在端口 53 上接管系统解析器以及自行发送 DNS 的应用；使用 **Private DNS (DoT)** 或应用内 **DoH** 的解析不会被端口 53 重定向捕获，但其后建立的 HTTPS 连接仍可能被 SNI 层做域名拦截。启用 VPN / 加速器兼容后，识别到的 VPN 流量会整体绕过透明 DNS/HTTPS 过滤（仅保留 Hosts）；无法识别 VPN 所属 UID 时，透明过滤会暂停以避免连接冲突。
+- 该功能在端口 53 上接管系统解析器以及自行发送 DNS 的应用；使用 **Private DNS (DoT)** 或应用内 **DoH** 的解析不会被端口 53 重定向捕获，但其后建立的 HTTPS 连接仍可能被 SNI 层做域名拦截。启用 VPN / 加速器兼容后，识别到的 VPN/加速器应用自身的流量会绕过透明 DNS/HTTPS 过滤；其他应用经 VPN 转发时仍会命中 NoAd 的 DNS/HTTPS 规则。无法识别 VPN 所属 UID 时，透明过滤会暂停以避免连接冲突。
 
 ### HTTPS / HTTP 过滤
 
@@ -138,7 +138,7 @@
 - **防护**：
   - `Hosts 规则`、`DNS 过滤`、`广告缓存清理` 为开关。
   - `HTTPS 过滤`：开关在“关闭 ↔ 域名拦截”之间切换；**点击文字行**打开三个模式的操作表，可切换到“解密过滤（实验性）”。
-  - `VPN / 加速器兼容`：默认开启；检测到 VPN/加速器时自动避让其接口和所属 UID，无法归属或内核不支持时暂停 DNS/HTTPS 透明过滤并继续使用 Hosts。
+  - `VPN / 加速器兼容`：默认开启；检测到 VPN/加速器时按所属应用 UID 自动避让它自己的流量，其他应用继续受 DNS/HTTPS 过滤；无法归属或内核不支持时暂停 DNS/HTTPS 透明过滤并继续使用 Hosts。
   - 总开关关闭后，系统 hosts 切回干净版本，iptables 重定向全部撤销，定时清理暂停；配置会保留。
 - **维护**：
   - `规则管理`：编辑自定义 Hosts、域名白名单、HTTPS URL 规则、HTTPS 解密绕过；保存后立即重建 hosts 并热重载。
@@ -188,8 +188,8 @@
 | `certs/ca.crt`、`ca.key`、`ca.hash` | 本机 Root CA；私钥 0600；`ca.hash` 是 Android CA 存储使用的旧式 subject hash。 |
 | `scripts/` | 运行时使用的 `mounts.sh`、`init-data.sh`、`noad-ctl.sh` 副本。 |
 | `state/` | `runtime.json`、`hosts.json`、`stats.json`、`cleanup.json`、`version` 等状态，以及锁文件。 |
-| `run/daemon.pid` | 守护进程 PID。 |
-| `log/` | `daemon.log`、`mount.log`、`init.log`、`hosts.log`、`clean.log`、`ca-init.log`、`install.log`。 |
+| `run/daemon.pid` / `run/daemon.lock` | 守护进程 PID / 单实例文件锁。 |
+| `log/` | `daemon.log`、`mount.log`、`init.log`、`hosts.log`、`clean.log`、`ca-init.log`、`install.log`、`apk-install.log`。 |
 
 ### 配置键（`config.conf`）
 
@@ -199,7 +199,7 @@
 | `hosts_enabled` | `1` | Hosts 规则开关。 |
 | `dns_enabled` | `1` | DNS 过滤开关。 |
 | `https_mode` | `sni` | `off` / `sni` / `mitm`。 |
-| `vpn_compat` | `1` | VPN / 加速器兼容；自动避让 VPN 接口及所属 UID，无法确定所属 UID 时暂停透明 DNS/HTTPS 过滤（Hosts 仍生效）。 |
+| `vpn_compat` | `1` | VPN / 加速器兼容；按 VPN/加速器所属应用 UID 避让其自身流量，其他应用继续过滤；无法确定所属 UID 时暂停透明 DNS/HTTPS 过滤（Hosts 仍生效）。 |
 | `cleanup_enabled` | `1` | 定时清理开关。 |
 | `cleanup_interval_hours` | `24` | 清理间隔，1–720 小时；App 不暴露此高级项，可手动修改。 |
 | `hosts_auto_update` | `1` | 是否自动更新 Hosts。 |
@@ -292,7 +292,7 @@ cd backend && go test ./...
 cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .
 
 # 生成 App 更新清单（发布时上传为 update.json）
-tools/make_update_manifest.py --tag v1.0.6 --notes release-notes-v1.0.6.md --dist dist
+tools/make_update_manifest.py --tag v1.0.7 --notes release-notes-v1.0.7.md --dist dist
 
 # 离线重算内置 hosts 基础表（使用 assets/ 中的快照）
 tools/rebuild_base_hosts.sh
@@ -303,7 +303,7 @@ tools/rebuild_base_hosts.sh
 - App 的版本检查优先读取发布资产 `update.json`，不会请求 `api.github.com`；发布新版本时需使用 `tools/make_update_manifest.py` 生成该文件并上传到对应 GitHub Release，同时上传 `SHA256SUMS-<tag>.txt` 供旧版本回退校验。
 - 构建脚本面向 Linux/macOS 主机。如果 Android build-tools 只有 x86_64 二进制而主机是 ARM64，可用 `qemu-x86_64-static` 包装 `aapt2` 和 `zipalign`，并通过环境变量传给 `build_apk.sh`；普通 x86_64 主机可直接使用 SDK 的 build-tools。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `106` / `1.0.6`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.6`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `107` / `1.0.7`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.7`。
 
 ### 目录结构
 
@@ -337,13 +337,13 @@ tools/rebuild_base_hosts.sh
 - 真实规则源下载测试（`NOAD_NET_TEST=1`）覆盖了 AdAway 拉取与合并；生产默认源中的 1Hosts jsDelivr/GitHub 镜像逻辑与其一致。
 - APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。
 - 模块 ZIP 已通过 `unzip -t` 完整性检查。
-- **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 重启 → 系统 CA 信任 → 桌面 App 启动”的端到端验证，也未在真机上验证 App 内更新安装、订阅页网络流程、VPN / 加速器共存和排除应用页面。Android 14+ 的 APEX 证书挂载、zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
+- **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 自动安装 APK → 重启 → 系统 CA 信任 → 桌面 App 启动”的端到端验证，也未在真机上验证 App 内更新安装、订阅页网络流程、VPN / 加速器共存、排除应用页面，以及 hosts 挂载失败后的卸载重试逻辑。Android 14+ 的 APEX 证书挂载、zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
 
 ---
 
 ## 已知限制
 
-- 安装脚本已针对 **KernelSU** 的 `0644` 解压流程调整，同时保留 **Magisk** 支持；KernelSU 下要让 `system/priv-app` 中的内置 App 出现，需要安装 metamodule（例如 meta-overlayfs）。尚未在 KernelSU/APatch 的多种设备上完成运行期端到端验证。
+- 安装脚本已针对 **KernelSU** 的 `0644` 解压流程调整，同时保留 **Magisk** 支持；内置 APK 由安装脚本在刷入/开机时通过 `pm install -r` 安装/更新，若要让 `system/priv-app` 中的内置 App 直接以系统应用挂载，可安装 metamodule（例如 meta-overlayfs）。尚未在 KernelSU/APatch 的多种设备上完成运行期端到端验证。
 - DNS 过滤只处理端口 53：Private DNS（DoT 853）、应用内 DoH、非标准 DNS 端口可绕过它；启用 VPN 兼容时，VPN 的 DNS 流量会被主动避让。HTTPS SNI 过滤仍能对 TCP 443 连接做域名拦截，但 DoH 解析本身不会被端口 53 规则捕获。
 - **排除应用**只绕过 NoAd 的 DNS 与 HTTP/HTTPS 透明过滤，无法绕过系统级 Hosts 挂载；被排除的应用仍会按 Hosts 规则解析或拦截域名。排除依赖 `xt_owner`（owner match）与可识别的包名/UID 映射；有排除项且系统不支持 owner match 时会暂停透明过滤以保留连通性。
 - 解密模式不支持下游 HTTP/2、ECH、mTLS 以及内置固定证书的应用。默认的 `sni` 模式无此问题（只做域名级 SNI 过滤）。
@@ -360,6 +360,7 @@ tools/rebuild_base_hosts.sh
 
 ## 更新日志
 
+- **v1.0.7**（2026-12-16）：新增刷入/开机自动安装与更新内置 APK（`install-apk.sh`，版本比较、包管理器签名校验、安装日志和开机重试）；Hosts/CA 挂载失败时尝试卸载旧 mount 后重试并记录具体错误；修复启用 VPN / 加速器兼容时按接口放行导致 DNS 重定向自检失败的问题，改为只按 VPN/加速器所属应用的 UID 放行。
 - **v1.0.6**（2026-12-15）：后台守护进程增加单实例文件锁；重复启动的实例会立即退出且不再清理当前实例的防火墙链，修复升级或重复拉起服务时多个守护进程同时占用 `127.0.0.1:5353` 与 `127.0.0.1:18443` 导致的“bind: address already in use”；PID 文件只会由所属进程删除。
 - **v1.0.5**（2026-12-15）：更新提示改为仅显示当前版本、最新版本、安装包和可滚动的更新说明，新增独立“下载”按钮；外部规则集订阅页新增常用规则集（AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro）及一键添加入口。
 - **v1.0.4**（2026-12-15）：新增“排除应用”：可在维护页选择不经过 NoAd DNS/HTTPS 透明过滤的应用；后台按包名解析 UID，在防火墙链提前放行；Hosts 仍为系统级规则。新增读取已安装应用列表所需的 `QUERY_ALL_PACKAGES` 权限与排除应用选择页。

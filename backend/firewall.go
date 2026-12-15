@@ -17,15 +17,14 @@ const (
 )
 
 type FirewallSpec struct {
-	VPNInterfaces []string
-	VPNUIDs       []int
-	ExcludedUIDs  []int
-	DNS           bool
-	HTTPS         bool
-	DNS4          bool
-	DNS6          bool
-	HTTPS4        bool
-	HTTPS6        bool
+	VPNUIDs      []int
+	ExcludedUIDs []int
+	DNS          bool
+	HTTPS        bool
+	DNS4         bool
+	DNS6         bool
+	HTTPS4       bool
+	HTTPS6       bool
 }
 
 type firewallFamily struct {
@@ -151,14 +150,6 @@ func (f *Firewall) deleteOwnerTestChain(fam *firewallFamily, table string) {
 
 func firewallBypassRules(spec FirewallSpec) [][]string {
 	var rules [][]string
-	seenIface := make(map[string]bool)
-	for _, iface := range spec.VPNInterfaces {
-		if !validVPNInterfaceName(iface) || seenIface[iface] {
-			continue
-		}
-		seenIface[iface] = true
-		rules = append(rules, []string{"-o", iface, "-j", "RETURN"})
-	}
 	seenUID := make(map[int]bool)
 	for _, uids := range [][]int{spec.VPNUIDs, spec.ExcludedUIDs} {
 		for _, uid := range uids {

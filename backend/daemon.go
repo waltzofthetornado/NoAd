@@ -312,7 +312,6 @@ func cmdDaemon(args []string) int {
 			HTTPS4: httpsStarted, HTTPS6: httpsStarted,
 		}
 		if vpnBypass {
-			spec.VPNInterfaces = append([]string(nil), vpn.Interfaces...)
 			spec.VPNUIDs = append([]int(nil), vpn.UIDs...)
 		}
 		spec.ExcludedUIDs = excludeBypassUIDs

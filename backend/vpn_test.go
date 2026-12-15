@@ -64,13 +64,10 @@ func TestVPNProcStatusParse(t *testing.T) {
 
 func TestFirewallBypassRules(t *testing.T) {
 	got := firewallBypassRules(FirewallSpec{
-		VPNInterfaces: []string{"tun0", "tun0", "bad name", "wg1"},
-		VPNUIDs:       []int{10420, 0, 10420, 10200, -1},
-		ExcludedUIDs:  []int{10200, 10300, 10300},
+		VPNUIDs:      []int{10420, 0, 10420, 10200, -1},
+		ExcludedUIDs: []int{10200, 10300, 10300},
 	})
 	want := [][]string{
-		{"-o", "tun0", "-j", "RETURN"},
-		{"-o", "wg1", "-j", "RETURN"},
 		{"-m", "owner", "--uid-owner", "10420", "-j", "RETURN"},
 		{"-m", "owner", "--uid-owner", "10200", "-j", "RETURN"},
 		{"-m", "owner", "--uid-owner", "10300", "-j", "RETURN"},

@@ -13,6 +13,12 @@ umask 077
 mkdir -p "$DATA/log" 2>/dev/null
 sh "$MODDIR/scripts/init-data.sh" "$MODDIR" >> "$DATA/log/init.log" 2>&1
 
+if [ -f "$MODDIR/scripts/install-apk.sh" ]; then
+  # Fallback for installs made while Android was unavailable (for example from
+  # recovery). It logs to $DATA/log/apk-install.log and is a no-op once current.
+  sh "$MODDIR/scripts/install-apk.sh" "$MODDIR" &
+fi
+
 BIN="$DATA/bin/noad"
 if [ ! -x "$BIN" ]; then
   echo "service: backend binary is missing" >> "$DATA/log/daemon.log"

@@ -74,6 +74,14 @@ else
   ui_print "! CA 将在首次开机时生成"
 fi
 
+if [ -f "$MODDIR/scripts/install-apk.sh" ]; then
+  if sh "$MODDIR/scripts/install-apk.sh" "$MODDIR"; then
+    ui_print "- 设置应用已安装/更新"
+  else
+    ui_print "! 设置应用本次未能自动安装，开机后会重试"
+  fi
+fi
+
 ui_print "- 设置应用 NoAd 已内置为系统应用，重启后自动出现在桌面"
 ui_print "- 默认模式: Hosts + DNS + HTTPS 域名拦截 + 每 24 小时清理广告缓存"
 ui_print "- HTTPS 解密过滤默认关闭，可在 NoAd App 中按需开启（可能影响证书固定应用）"

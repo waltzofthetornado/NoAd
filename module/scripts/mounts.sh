@@ -64,6 +64,27 @@ has_no_ad_ca() {
   cmp -s "$CA_FILE" "$dir/$CA_HASH.0" 2>/dev/null
 }
 
+# bind_mount_retry SRC TARGET
+# Try to bind SRC onto TARGET. Some kernels reject a bind over an existing
+# bind mount (for example after /data/adb/noad/hosts was replaced atomically),
+# so detach a previous mount at TARGET and retry before giving up.
+bind_mount_retry() {
+  src="$1"; dst="$2"
+  out="$(mount --bind "$src" "$dst" 2>&1)"; rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  out2="$(mount -o bind "$src" "$dst" 2>&1)"; rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  umount "$dst" 2>/dev/null || umount -l "$dst" 2>/dev/null
+  out3="$(mount --bind "$src" "$dst" 2>&1)"; rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  out4="$(mount -o bind "$src" "$dst" 2>&1)"; rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  err="${out4:-$out3}"
+  [ -n "$err" ] || err="${out2:-$out}"
+  log "failed to bind $src onto $dst: $err"
+  return 1
+}
+
 apply_hosts() {
   DATA_HOSTS="$DATA/hosts"
   CLEAN_HOSTS="$DATA/hosts.clean"
@@ -97,12 +118,11 @@ apply_hosts() {
     propagate_to_zygote "$TARGET" "$SRC"
     return 0
   fi
-  if ! mount --bind "$SRC" "$TARGET" 2>/dev/null; then
-    mount -o bind "$SRC" "$TARGET" 2>/dev/null || {
-      log "failed to bind $SRC onto $TARGET"
-      return 1
-    }
+  if cmp -s "$SRC" "$TARGET" 2>/dev/null; then
+    propagate_to_zygote "$TARGET" "$SRC"
+    return 0
   fi
+  bind_mount_retry "$SRC" "$TARGET" || return 1
   propagate_to_zygote "$TARGET" "$SRC"
   log "hosts mounted ($(basename "$SRC"))"
   return 0
@@ -203,7 +223,7 @@ apply_ca() {
   fi
 
   if [ "$NEED_ACTIVE" = "1" ]; then
-    if mount --bind "$WORK" "$ACTIVE_STORE" 2>/dev/null; then
+    if bind_mount_retry "$WORK" "$ACTIVE_STORE"; then
       log "CA store mounted on $ACTIVE_STORE"
       propagate_to_zygote "$ACTIVE_STORE" "$WORK"
     else
@@ -212,7 +232,7 @@ apply_ca() {
     fi
   fi
   if [ "$NEED_SYS" = "1" ]; then
-    if mount --bind "$WORK" "$SYS_STORE" 2>/dev/null; then
+    if bind_mount_retry "$WORK" "$SYS_STORE"; then
       log "CA store mounted on $SYS_STORE"
       propagate_to_zygote "$SYS_STORE" "$WORK"
     else
