@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -14,6 +15,11 @@ import (
 	"syscall"
 	"time"
 )
+
+// daemonExitAlreadyRunning tells service.sh that another NoAd daemon owns the
+// single-instance lock. The caller must exit without touching the active
+// daemon's PID, runtime state, or firewall rules.
+const daemonExitAlreadyRunning = 76
 
 type RuntimeState struct {
 	UpdatedAt          int64    `json:"updated_at"`
@@ -46,6 +52,18 @@ func writeRuntime(dataDir string, rt RuntimeState) {
 	_ = writeJSONAtomic(runtimePath(dataDir), rt, 0600)
 }
 
+func removeDaemonPIDIfOwn(dataDir string, pid int) {
+	path := filepath.Join(dataDir, "run", "daemon.pid")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	if strings.TrimSpace(string(b)) != strconv.Itoa(pid) {
+		return
+	}
+	_ = os.Remove(path)
+}
+
 type daemonJobResult struct {
 	kind     string
 	hosts    HostsBuildResult
@@ -67,6 +85,16 @@ func cmdDaemon(args []string) int {
 		log.Printf("ensure dirs: %v", err)
 		return 1
 	}
+	lockFile, lockErr := acquireDaemonLock(filepath.Join(dd, "run", "daemon.lock"))
+	if lockErr != nil {
+		if errors.Is(lockErr, errBusy) {
+			log.Printf("另一个 NoAd 后台实例已在运行，拒绝重复启动")
+			return daemonExitAlreadyRunning
+		}
+		log.Printf("获取后台实例锁失败: %v", lockErr)
+		return 1
+	}
+	defer lockFile.Close()
 	if !fileExists(configPath(dd)) {
 		if err := SaveConfig(dd, defaultConfig()); err != nil {
 			log.Printf("write default config: %v", err)
@@ -81,7 +109,7 @@ func cmdDaemon(args []string) int {
 		log.Printf("ensure CA: %v", err)
 	}
 	_ = os.WriteFile(filepath.Join(dd, "run", "daemon.pid"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0644)
-	defer os.Remove(filepath.Join(dd, "run", "daemon.pid"))
+	defer removeDaemonPIDIfOwn(dd, os.Getpid())
 
 	stats := NewStats(dd)
 	fw := NewFirewall()
@@ -335,7 +363,7 @@ func cmdDaemon(args []string) int {
 		rt.FirewallOK = false
 		rt.HTTPSModeEffective = "off"
 		writeRuntime(dd, rt)
-		_ = os.Remove(filepath.Join(dd, "run", "daemon.pid"))
+		removeDaemonPIDIfOwn(dd, os.Getpid())
 	}
 
 	sigCh := make(chan os.Signal, 4)

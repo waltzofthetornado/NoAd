@@ -4,7 +4,7 @@
 
 **NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS 域名/解密过滤**，可按应用排除 DNS/HTTPS 透明过滤，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入并重启后，系统会自动出现一个名为 **NoAd** 的 iOS 风格设置应用，无需单独安装。
 
-> 版本 1.0.5 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.0.6 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -23,7 +23,7 @@
 | 解密绕过 | 使用证书固定（pinning）的域名、支付、账号服务可直接透明转发，不做 TLS 解密；仍会经过 SNI 域名拦截。 |
 | 广告缓存清理 | 每 24 小时扫描 `/data/user`、`/data/user_de`、`/data/media/*/Android/data` 中的 App `cache` 目录，只删除名称符合广告 SDK 特征的子目录/文件，不碰应用数据、数据库与普通缓存。 |
 | 定时可靠性 | 上次清理时间写入 `state/cleanup.json`；即使频繁重启，也不会出现“每次开机都清一次”，离线或错过后会在下一次守护进程检查时补做。 |
-| 故障安全 | 应用重定向前后用带 fwmark 的 DNS 请求自检；重定向后再用保留测试域名 `noad-selftest.invalid` 验证本地 DNS 链路。自检失败（离线、路由策略不兼容、防火墙链被清除等）会主动撤掉重定向；守护进程每 30 秒重试，并每 60 秒做一次运行期巡检。 |
+| 故障安全 | 应用重定向前后用带 fwmark 的 DNS 请求自检；重定向后再用保留测试域名 `noad-selftest.invalid` 验证本地 DNS 链路。自检失败（离线、路由策略不兼容、防火墙链被清除等）会主动撤掉重定向；守护进程每 30 秒重试，并每 60 秒做一次运行期巡检。后台守护进程使用单实例锁，重复启动的实例会直接退出，不会争抢 `5353`/`18443` 本地端口或清理当前实例已生效的重定向。 |
 | 设置 App | iOS 分组列表风格，支持浅色/深色模式、自定义 iOS 开关、底部操作表、三个 HTTPS 模式选择、规则编辑器、规则集订阅、排除应用、统计、CA 导出。App 仅申请版本更新所需的 `INTERNET` 权限和读取已安装应用列表所需的 `QUERY_ALL_PACKAGES` 权限；所有系统操作通过 `su` 调用固定控制脚本。 |
 | App 内更新 | 在 App 的“关于”中检查 GitHub Releases 最新版本：优先读取发布资产 `update.json`（不调用会限流的 GitHub API），缺失时回退到 `/releases/latest` 重定向；发现新版本时仅显示当前版本、最新版本、安装包和可滚动的更新说明，点击“下载”后校验 SHA-256 并下载完整模块 ZIP，调用 KernelSU（`ksud`）或 Magisk 安装；安装完成后需重启。 |
 | 自动安装设置 | App 以 `system/priv-app/NoAd/NoAd.apk` 形式随模块挂载，重启后自动出现在桌面。 |
@@ -32,7 +32,7 @@
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.0.5.zip`（本仓库 Releases，或自行执行构建脚本生成）。
+1. 下载发布包 `NoAd-v1.0.6.zip`（本仓库 Releases，或自行执行构建脚本生成）。
 2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
 3. 安装完成后 **重启设备**。
 4. 桌面上会自动出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
@@ -44,7 +44,7 @@
 
 ### 更新与卸载
 
-- **更新**：在 Magisk / KernelSU 中直接刷入新版本 zip，重启即可。`/data/adb/noad/` 下的配置、规则、缓存清理记录、CA 证书、日志会保留；新版本的内置基础规则会在升级时合并（`custom-hosts.txt` 等用户规则不会被覆盖）。
+- **更新**：在 Magisk / KernelSU 中直接刷入新版本 zip，重启即可。`/data/adb/noad/` 下的配置、规则、缓存清理记录、CA 证书、日志会保留；新版本的内置基础规则会在升级时合并（`custom-hosts.txt` 等用户规则不会被覆盖）。更新后请务必重启：旧版本的守护进程不会在安装过程中自动停止，未重启时可能继续占用 `5353`/`18443` 端口。
 - **App 内更新**：打开 NoAd → “关于” → “检查更新”。发现新版本后会弹出更新窗口，仅显示当前版本、最新版本、安装包和可滚动的更新说明；点击“下载”后下载完整模块 ZIP 并调用 KernelSU / Magisk 安装，完成后重启。版本信息优先来自发布资产 `update.json`，不调用 GitHub API；若旧版本发布没有 `update.json`，会回退到 `/releases/latest` 重定向并按下发版本名推导资产地址。更新内容与手动刷入新版本 ZIP 相同；需要仓库可公开访问 GitHub Releases。
 - **卸载**：在 Magisk / KernelSU 中移除 NoAd 模块并重启。`uninstall.sh` 会停止守护进程、撤销防火墙链、卸载 hosts/CA 挂载并删除 `/data/adb/noad`（其中包含 CA 私钥）。系统应用与系统级 CA 会在重启后消失。
 - 如果只想临时停用，关闭 App 顶部的总开关，或在 Magisk / KernelSU 中禁用模块后重启；禁用模块不会删除数据。
@@ -292,7 +292,7 @@ cd backend && go test ./...
 cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .
 
 # 生成 App 更新清单（发布时上传为 update.json）
-tools/make_update_manifest.py --tag v1.0.5 --notes release-notes-v1.0.5.md --dist dist
+tools/make_update_manifest.py --tag v1.0.6 --notes release-notes-v1.0.6.md --dist dist
 
 # 离线重算内置 hosts 基础表（使用 assets/ 中的快照）
 tools/rebuild_base_hosts.sh
@@ -303,7 +303,7 @@ tools/rebuild_base_hosts.sh
 - App 的版本检查优先读取发布资产 `update.json`，不会请求 `api.github.com`；发布新版本时需使用 `tools/make_update_manifest.py` 生成该文件并上传到对应 GitHub Release，同时上传 `SHA256SUMS-<tag>.txt` 供旧版本回退校验。
 - 构建脚本面向 Linux/macOS 主机。如果 Android build-tools 只有 x86_64 二进制而主机是 ARM64，可用 `qemu-x86_64-static` 包装 `aapt2` 和 `zipalign`，并通过环境变量传给 `build_apk.sh`；普通 x86_64 主机可直接使用 SDK 的 build-tools。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `105` / `1.0.5`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.5`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `106` / `1.0.6`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.6`。
 
 ### 目录结构
 
@@ -360,6 +360,7 @@ tools/rebuild_base_hosts.sh
 
 ## 更新日志
 
+- **v1.0.6**（2026-12-15）：后台守护进程增加单实例文件锁；重复启动的实例会立即退出且不再清理当前实例的防火墙链，修复升级或重复拉起服务时多个守护进程同时占用 `127.0.0.1:5353` 与 `127.0.0.1:18443` 导致的“bind: address already in use”；PID 文件只会由所属进程删除。
 - **v1.0.5**（2026-12-15）：更新提示改为仅显示当前版本、最新版本、安装包和可滚动的更新说明，新增独立“下载”按钮；外部规则集订阅页新增常用规则集（AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro）及一键添加入口。
 - **v1.0.4**（2026-12-15）：新增“排除应用”：可在维护页选择不经过 NoAd DNS/HTTPS 透明过滤的应用；后台按包名解析 UID，在防火墙链提前放行；Hosts 仍为系统级规则。新增读取已安装应用列表所需的 `QUERY_ALL_PACKAGES` 权限与排除应用选择页。
 - **v1.0.3**（2026-12-15）：App 内更新改为优先读取发布资产 `update.json`（不调用 GitHub API，缺少时回退到 `/releases/latest` 重定向）；新增 VPN / 加速器兼容开关，自动避让 VPN 接口及其所属 UID 的 DNS/HTTPS 重定向，无法识别所属 UID 时暂停透明过滤并保留 Hosts；补充更新清单生成与发布说明。

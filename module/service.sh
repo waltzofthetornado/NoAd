@@ -31,6 +31,14 @@ fi
 while true; do
   [ -f /data/adb/noad.uninstall ] && break
   "$BIN" daemon --data-dir "$DATA" --module-dir "$MODDIR" >> "$DATA/log/daemon.log" 2>&1
+  rc=$?
+  if [ "$rc" -eq 76 ]; then
+    # Another NoAd daemon is already serving. Do not run `firewall cleanup`
+    # here: that would tear down the active daemon's redirects. This service
+    # instance should simply end; the winning instance owns the respawn loop.
+    echo "service: another NoAd daemon is already running; exiting this service loop" >> "$DATA/log/daemon.log"
+    exit 0
+  fi
   # If the daemon exits unexpectedly, never leave redirects aimed at dead
   # local ports. The next loop iteration starts a fresh daemon.
   "$BIN" firewall cleanup >> "$DATA/log/daemon.log" 2>&1

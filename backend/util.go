@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	Version          = "1.0.5"
+	Version          = "1.0.6"
 	DefaultDataDir   = "/data/adb/noad"
 	DefaultModuleDir = "/data/adb/modules/noad"
 
@@ -340,6 +340,29 @@ func withFileLock(path string, fn func() error) error {
 	}
 	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 	return fn()
+}
+
+// acquireDaemonLock acquires a non-blocking exclusive lock that remains held
+// for the lifetime of the daemon. Closing the returned file releases the lock.
+// It returns errBusy if another NoAd daemon already owns the lock.
+func acquireDaemonLock(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return nil, errBusy
+		}
+		return nil, err
+	}
+	_ = f.Truncate(0)
+	_, _ = f.WriteString(fmt.Sprintf("%d\n", os.Getpid()))
+	return f, nil
 }
 
 func fileSignature(path string) string {

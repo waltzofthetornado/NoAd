@@ -1,6 +1,6 @@
 id=noad
 name=NoAd
-version=1.0.5
-versionCode=105
+version=1.0.6
+versionCode=106
 author=NoAd
 description=系统级去广告：Hosts 规则 + DNS 过滤 + HTTPS 解密过滤 + VPN/加速器兼容 + 排除应用 + 外部规则集订阅 + 每 24 小时清理广告 SDK 缓存。重启后自动出现 NoAd 设置应用（iOS 风格）。
