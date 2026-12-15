@@ -165,6 +165,27 @@ final class NoadModule {
         }
     }
 
+    static void fetchExcludedApps(JsonCallback callback) {
+        runCtl("app-exclude-get", null, 60, callback);
+    }
+
+    static void saveExcludedApps(Context context, JSONArray packages, JsonCallback callback) {
+        try {
+            File dir = context.getCacheDir();
+            if (!dir.exists() && !dir.mkdirs()) {
+                callback.onJson(null, "无法创建缓存目录");
+                return;
+            }
+            File file = new File(dir, "noad-app-exclude.json");
+            JSONObject payload = new JSONObject();
+            payload.put("packages", packages == null ? new JSONArray() : packages);
+            writeText(file, payload.toString());
+            runCtl("app-exclude-set", new String[]{file.getAbsolutePath()}, 120, callback);
+        } catch (Exception e) {
+            callback.onJson(null, "写入临时排除列表失败：" + e.getMessage());
+        }
+    }
+
     private static void writeText(File file, String text) throws Exception {
         try (FileOutputStream out = new FileOutputStream(file)) {
             out.write((text == null ? "" : text).getBytes(StandardCharsets.UTF_8));

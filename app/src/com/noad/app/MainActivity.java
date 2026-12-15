@@ -507,6 +507,22 @@ public class MainActivity extends Activity {
         return "自动避让 VPN / 加速器，避免连接冲突";
     }
 
+    private String appExcludeSubtitle() {
+        if (status.appExcludeCount <= 0) {
+            return "选择不经过 DNS / HTTPS 过滤的应用（Hosts 仍生效）";
+        }
+        String count = status.appExcludeCount + " 个应用";
+        if (!status.moduleFound || !status.daemonRunning) return count + " · 等待后台服务";
+        if (!status.config.enabled) return count + " · 全局保护已暂停";
+        if (status.runtime.appExcludeError != null && !status.runtime.appExcludeError.isEmpty()) {
+            return shorten(status.runtime.appExcludeError, 56);
+        }
+        if (status.runtime.appExcludePaused) {
+            return count + " · 系统不支持 UID 匹配，已暂停透明过滤";
+        }
+        return count + " · Hosts 仍生效";
+    }
+
     private static String modeName(String mode) {
         if ("mitm".equals(mode)) return "解密过滤";
         if ("sni".equals(mode)) return "域名拦截";
@@ -539,6 +555,13 @@ public class MainActivity extends Activity {
                 v -> {
                     if (!canMaintain()) return;
                     startActivity(new Intent(this, SubscriptionsActivity.class));
+                }), false);
+
+        addRow(card, Ui.row(this, R.drawable.ic_apps, R.color.pink, "排除应用",
+                appExcludeSubtitle(), null, true, maintain,
+                v -> {
+                    if (!canMaintain()) return;
+                    startActivity(new Intent(this, AppExcludeActivity.class));
                 }), false);
 
         String updateSub = status.hosts.lastUpdateUnix > 0

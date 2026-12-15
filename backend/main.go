@@ -26,6 +26,8 @@ func main() {
 		code = cmdRules(args)
 	case "subscriptions":
 		code = cmdSubscriptions(args)
+	case "app-exclude":
+		code = cmdAppExclude(args)
 	case "clean":
 		code = cmdClean(args)
 	case "ca":
@@ -55,6 +57,7 @@ Usage:
   noad hosts build [--fetch|--offline] | hosts count
   noad rules get | rules install --custom-hosts F --allowlist F --url-rules F --bypass F
   noad subscriptions get | subscriptions set FILE
+  noad app-exclude get | app-exclude set FILE
   noad clean [--dry-run] [--human]
   noad ca init | ca info | ca export --dest PATH
   noad firewall cleanup

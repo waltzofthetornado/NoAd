@@ -26,6 +26,8 @@ type RuntimeState struct {
 	VPNPaused          bool     `json:"vpn_paused,omitempty"`
 	VPNPackage         string   `json:"vpn_package,omitempty"`
 	VPNInterfaces      []string `json:"vpn_interfaces,omitempty"`
+	AppExcludePaused   bool     `json:"app_exclude_paused,omitempty"`
+	AppExcludeError    string   `json:"app_exclude_error,omitempty"`
 	FirewallOK         bool     `json:"firewall_ok"`
 	FirewallError      string   `json:"firewall_error,omitempty"`
 	DNSError           string   `json:"dns_error,omitempty"`
@@ -84,6 +86,7 @@ func cmdDaemon(args []string) int {
 	stats := NewStats(dd)
 	fw := NewFirewall()
 	vpnDet := newVPNDetector()
+	appDet := newAppExcludeDetector()
 	// Remove chains left over by a previous crash before starting. If this
 	// fails the apply step below retries and records the error for the app.
 	if err := fw.Cleanup(); err != nil {
@@ -112,7 +115,11 @@ func cmdDaemon(args []string) int {
 		if cfg.Enabled && cfg.VPNCompat {
 			vpn = vpnDet.Detect()
 		}
-		netSig := computeNetSignature(dd, cfg, vpn)
+		var appEx appExcludeState
+		if cfg.Enabled {
+			appEx = appDet.Detect(dd)
+		}
+		netSig := computeNetSignature(dd, cfg, vpn, appEx.Signature)
 		if !force && netSig == lastNetSig {
 			return
 		}
@@ -141,6 +148,9 @@ func cmdDaemon(args []string) int {
 			rt.VPNActive = true
 			rt.VPNPackage = vpn.Package
 			rt.VPNInterfaces = append([]string(nil), vpn.Interfaces...)
+		}
+		if appEx.Error != "" {
+			rt.AppExcludeError = appEx.Error
 		}
 		// Make sure CA and hosts state follow configuration. These helpers are
 		// idempotent and are also called from post-fs-data.sh.
@@ -213,6 +223,22 @@ func cmdDaemon(args []string) int {
 				return
 			}
 		}
+		var excludeBypassUIDs []int
+		if wantRedirect && appEx.Error == "" && len(appEx.Packages) > 0 {
+			if !fw.ownerMatchSupported() {
+				rt.AppExcludePaused = true
+				if err := fw.Apply(FirewallSpec{}); err != nil {
+					rt.FirewallError = err.Error()
+					rt.FirewallOK = false
+				} else {
+					rt.FirewallOK = true
+				}
+				writeRuntime(dd, rt)
+				log.Printf("当前内核不支持按 UID 匹配，无法排除应用，暂停透明过滤（apps=%d）", len(appEx.Packages))
+				return
+			}
+			excludeBypassUIDs = append([]int(nil), appEx.UIDs...)
+		}
 
 		dnsStarted := false
 		if cfg.DNSEnabled {
@@ -261,6 +287,7 @@ func cmdDaemon(args []string) int {
 			spec.VPNInterfaces = append([]string(nil), vpn.Interfaces...)
 			spec.VPNUIDs = append([]int(nil), vpn.UIDs...)
 		}
+		spec.ExcludedUIDs = excludeBypassUIDs
 		if err := fw.Apply(spec); err != nil {
 			rt.FirewallError = err.Error()
 			rt.FirewallOK = false
@@ -303,6 +330,8 @@ func cmdDaemon(args []string) int {
 		rt.VPNPaused = false
 		rt.VPNPackage = ""
 		rt.VPNInterfaces = nil
+		rt.AppExcludePaused = false
+		rt.AppExcludeError = ""
 		rt.FirewallOK = false
 		rt.HTTPSModeEffective = "off"
 		writeRuntime(dd, rt)
@@ -454,7 +483,7 @@ func loadBypassFile(dataDir string) []string {
 	return ParseBypassData(b)
 }
 
-func computeNetSignature(dataDir string, cfg Config, vpn VPNInfo) string {
+func computeNetSignature(dataDir string, cfg Config, vpn VPNInfo, appExcludeSig string) string {
 	var b strings.Builder
 	b.WriteString(Version)
 	b.WriteByte('|')
@@ -468,6 +497,8 @@ func computeNetSignature(dataDir string, cfg Config, vpn VPNInfo) string {
 	b.WriteString(boolInt(cfg.VPNCompat))
 	b.WriteByte('|')
 	b.WriteString(vpn.Signature())
+	b.WriteByte('|')
+	b.WriteString(appExcludeSig)
 	for _, name := range []string{
 		hostsFileName, allowlistFileName, urlRulesFileName, bypassFileName,
 		filepath.Join("certs", "ca.crt"),

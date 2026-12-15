@@ -23,17 +23,18 @@ type HostsStatus struct {
 }
 
 type StatusOut struct {
-	OK            bool         `json:"ok"`
-	Error         string       `json:"error,omitempty"`
-	ModuleFound   bool         `json:"module_found"`
-	ModuleVersion string       `json:"module_version"`
-	DaemonRunning bool         `json:"daemon_running"`
-	Config        Config       `json:"config"`
-	Runtime       RuntimeState `json:"runtime"`
-	Stats         StatsData    `json:"stats"`
-	Hosts         HostsStatus  `json:"hosts"`
-	Cleanup       CleanupState `json:"cleanup"`
-	CA            CAInfo       `json:"ca"`
+	OK              bool         `json:"ok"`
+	Error           string       `json:"error,omitempty"`
+	ModuleFound     bool         `json:"module_found"`
+	ModuleVersion   string       `json:"module_version"`
+	DaemonRunning   bool         `json:"daemon_running"`
+	Config          Config       `json:"config"`
+	Runtime         RuntimeState `json:"runtime"`
+	Stats           StatsData    `json:"stats"`
+	Hosts           HostsStatus  `json:"hosts"`
+	AppExcludeCount int          `json:"app_exclude_count"`
+	Cleanup         CleanupState `json:"cleanup"`
+	CA              CAInfo       `json:"ca"`
 }
 
 func moduleVersionFromProp(moduleDir string) (string, bool) {
@@ -115,6 +116,9 @@ func buildStatus() StatusOut {
 	}
 	out.Cleanup = loadCleanupState(dd)
 	out.CA = loadCAInfo(dd)
+	if packages, err := LoadAppExcludePackages(dd); err == nil {
+		out.AppExcludeCount = len(packages)
+	}
 
 	// Basic sanity marker for callers that cannot render a partial status.
 	if !out.ModuleFound && !out.DaemonRunning {
@@ -140,7 +144,14 @@ func formatStatusHuman(s StatusOut) string {
 	b.WriteString(fmt.Sprintf("  Hosts:    %d 条规则，上次更新 %s\n", s.Hosts.Count, formatUnix(s.Hosts.LastUpdateUnix)))
 	b.WriteString(fmt.Sprintf("  DNS:      %v，今日拦截 %d / %d\n", s.Runtime.DNSActive, s.Stats.Today.DNSBlocked, s.Stats.Today.DNSQueries))
 	b.WriteString(fmt.Sprintf("  HTTPS:    %s，今日拦截 %d，解密检查 %d\n", s.Runtime.HTTPSModeEffective, s.Stats.Today.HTTPSBlocked, s.Stats.Today.HTTPSInspected))
+	b.WriteString(fmt.Sprintf("  排除应用: %d 个\n", s.AppExcludeCount))
 	b.WriteString(fmt.Sprintf("  清理:     上次 %s，释放 %s\n", formatUnix(s.Cleanup.LastCleanupUnix), humanBytes(s.Cleanup.LastFreedBytes)))
+	if s.Runtime.AppExcludePaused {
+		b.WriteString("  排除应用已暂停透明过滤: 当前内核不支持按 UID 匹配\n")
+	}
+	if s.Runtime.AppExcludeError != "" {
+		b.WriteString("  排除应用配置错误: " + s.Runtime.AppExcludeError + "\n")
+	}
 	if s.Runtime.FirewallError != "" {
 		b.WriteString("  防火墙错误: " + s.Runtime.FirewallError + "\n")
 	}

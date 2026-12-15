@@ -19,6 +19,7 @@ const (
 type FirewallSpec struct {
 	VPNInterfaces []string
 	VPNUIDs       []int
+	ExcludedUIDs  []int
 	DNS           bool
 	HTTPS         bool
 	DNS4          bool
@@ -148,7 +149,7 @@ func (f *Firewall) deleteOwnerTestChain(fam *firewallFamily, table string) {
 	_, _ = f.run(fam, "-t", table, "-X", noadOwnerTestChain)
 }
 
-func vpnBypassRules(spec FirewallSpec) [][]string {
+func firewallBypassRules(spec FirewallSpec) [][]string {
 	var rules [][]string
 	seenIface := make(map[string]bool)
 	for _, iface := range spec.VPNInterfaces {
@@ -159,12 +160,14 @@ func vpnBypassRules(spec FirewallSpec) [][]string {
 		rules = append(rules, []string{"-o", iface, "-j", "RETURN"})
 	}
 	seenUID := make(map[int]bool)
-	for _, uid := range spec.VPNUIDs {
-		if uid <= 0 || seenUID[uid] {
-			continue
+	for _, uids := range [][]int{spec.VPNUIDs, spec.ExcludedUIDs} {
+		for _, uid := range uids {
+			if uid <= 0 || seenUID[uid] {
+				continue
+			}
+			seenUID[uid] = true
+			rules = append(rules, []string{"-m", "owner", "--uid-owner", strconv.Itoa(uid), "-j", "RETURN"})
 		}
-		seenUID[uid] = true
-		rules = append(rules, []string{"-m", "owner", "--uid-owner", strconv.Itoa(uid), "-j", "RETURN"})
 	}
 	return rules
 }
@@ -223,7 +226,7 @@ func (f *Firewall) Apply(spec FirewallSpec) error {
 		return fmt.Errorf("SO_MARK 不可用，已停用重定向以避免 DNS/HTTPS 回环：%w", err)
 	}
 	var problems []string
-	bypass := vpnBypassRules(spec)
+	bypass := firewallBypassRules(spec)
 	families := []struct {
 		fam     *firewallFamily
 		dnsOn   bool

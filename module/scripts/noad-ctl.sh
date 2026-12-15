@@ -77,6 +77,16 @@ case "$1" in
     [ "$rc" -eq 0 ] && notify_daemon
     exit "$rc"
     ;;
+  app-exclude-get)
+    exec "$BIN" app-exclude get
+    ;;
+  app-exclude-set)
+    [ "$#" -eq 2 ] || fail "usage: app-exclude-set FILE"
+    "$BIN" app-exclude set "$2"
+    rc=$?
+    [ "$rc" -eq 0 ] && notify_daemon
+    exit "$rc"
+    ;;
   ca-info)
     exec "$BIN" ca info
     ;;

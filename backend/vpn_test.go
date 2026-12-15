@@ -62,16 +62,18 @@ func TestVPNProcStatusParse(t *testing.T) {
 	}
 }
 
-func TestVPNBypassRules(t *testing.T) {
-	got := vpnBypassRules(FirewallSpec{
+func TestFirewallBypassRules(t *testing.T) {
+	got := firewallBypassRules(FirewallSpec{
 		VPNInterfaces: []string{"tun0", "tun0", "bad name", "wg1"},
 		VPNUIDs:       []int{10420, 0, 10420, 10200, -1},
+		ExcludedUIDs:  []int{10200, 10300, 10300},
 	})
 	want := [][]string{
 		{"-o", "tun0", "-j", "RETURN"},
 		{"-o", "wg1", "-j", "RETURN"},
 		{"-m", "owner", "--uid-owner", "10420", "-j", "RETURN"},
 		{"-m", "owner", "--uid-owner", "10200", "-j", "RETURN"},
+		{"-m", "owner", "--uid-owner", "10300", "-j", "RETURN"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("bypass rules=%v want=%v", got, want)
@@ -96,14 +98,14 @@ func TestVPNInterfaceValidation(t *testing.T) {
 		}
 	}
 	matches := map[string]bool{
-		"tun0":    true,
-		"wg1":     true,
-		"ppp0":    true,
-		"ipsec0":  true,
-		"tun":     false,
-		"tunl0":   false,
+		"tun0":     true,
+		"wg1":      true,
+		"ppp0":     true,
+		"ipsec0":   true,
+		"tun":      false,
+		"tunl0":    false,
 		"bad name": false,
-		"tun+":    false,
+		"tun+":     false,
 	}
 	for name, want := range matches {
 		if got := vpnInterfacePattern.MatchString(name); got != want {

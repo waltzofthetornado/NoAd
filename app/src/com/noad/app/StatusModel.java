@@ -15,6 +15,7 @@ final class StatusModel {
     RuntimeInfo runtime = new RuntimeInfo();
     Stats stats = new Stats();
     Hosts hosts = new Hosts();
+    int appExcludeCount;
     Cleanup cleanup = new Cleanup();
     CertInfo ca = new CertInfo();
 
@@ -39,6 +40,8 @@ final class StatusModel {
         boolean vpnPaused;
         String vpnPackage = "";
         String vpnInterfaces = "";
+        boolean appExcludePaused;
+        String appExcludeError = "";
         String httpsModeEffective = "off";
         String httpsModeConfig = "sni";
         String firewallError = "";
@@ -135,6 +138,8 @@ final class StatusModel {
                 }
                 s.runtime.vpnInterfaces = sb.toString();
             }
+            s.runtime.appExcludePaused = r.optBoolean("app_exclude_paused", false);
+            s.runtime.appExcludeError = r.optString("app_exclude_error", "");
             s.runtime.httpsModeEffective = r.optString("https_mode_effective", "off");
             s.runtime.httpsModeConfig = r.optString("https_mode_config", s.config.httpsMode);
             s.runtime.firewallError = r.optString("firewall_error", "");
@@ -181,6 +186,8 @@ final class StatusModel {
             s.cleanup.lastError = cl.optString("last_error", "");
         }
 
+        s.appExcludeCount = o.optInt("app_exclude_count", 0);
+
         JSONObject ca = o.optJSONObject("ca");
         if (ca != null) {
             s.ca.exists = ca.optBoolean("exists", false);
@@ -213,6 +220,7 @@ final class StatusModel {
         appendError(sb, runtime.dnsError);
         appendError(sb, runtime.httpsError);
         appendError(sb, runtime.firewallError);
+        appendError(sb, runtime.appExcludeError);
         appendError(sb, runtime.urlRulesError);
         appendError(sb, cleanup.lastError);
         return sb.toString();
