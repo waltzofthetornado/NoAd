@@ -30,11 +30,14 @@ import java.util.Date;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
-/** Main NoAd settings screen. UI is built in code and follows iOS grouped-list conventions. */
+/** Main NoAd settings screen. UI is built in code and follows Material 3 settings conventions. */
 public class MainActivity extends Activity {
     private static final int REQ_RULES = 41;
+    private static final String RULES_MODE_HOSTS = "hosts";
+    private static final String RULES_MODE_HTTPS = "https";
 
-    private FrameLayout root;
+
+    private LinearLayout root;
     private ScrollView scrollView;
     private LinearLayout content;
     private ImageView refreshButton;
@@ -75,8 +78,18 @@ public class MainActivity extends Activity {
     }
 
     private void buildRoot() {
-        root = new FrameLayout(this);
+        root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.color(this, R.color.bg));
+
+        LinearLayout bar = Ui.topBar(this, "NoAd", false);
+        refreshButton = Ui.iconButton(this, R.drawable.ic_refresh, R.color.blue, "刷新状态", v -> {
+            if (!loadingStatus && !actionBusy) reloadStatus(false);
+        });
+        refreshButton.setAlpha(0.3f);
+        bar.addView(refreshButton);
+        root.addView(bar);
+
         scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
         scrollView.setClipToPadding(false);
@@ -84,11 +97,11 @@ public class MainActivity extends Activity {
         scrollView.setBackgroundColor(Ui.color(this, R.color.bg));
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), Ui.dp(this, 30));
+        content.setPadding(Ui.dp(this, 16), Ui.dp(this, 2), Ui.dp(this, 16), Ui.dp(this, 30));
         scrollView.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(scrollView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(scrollView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
     }
 
@@ -128,14 +141,15 @@ public class MainActivity extends Activity {
             }
             AppLog.w("status", "刷新状态失败：" + (error == null ? "未知错误" : error));
             render();
-            IosDialog.showAlert(this, "刷新状态失败", error == null ? "未知错误" : error, "好", null);
+            MaterialDialog.showAlert(this, "刷新状态失败", error == null ? "未知错误" : error, "好", null);
         });
     }
 
     private void render() {
         int scrollY = scrollView.getScrollY();
         content.removeAllViews();
-        addHeader();
+        boolean available = !loadingStatus && !actionBusy;
+        refreshButton.setAlpha(available ? 1f : 0.3f);
         if (status == null) {
             if (loadingStatus) addLoadingCard();
             else addErrorCard();
@@ -151,46 +165,6 @@ public class MainActivity extends Activity {
         scrollView.post(() -> {
             if (scrollView != null) scrollView.scrollTo(0, scrollY);
         });
-    }
-
-    private void addHeader() {
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 2));
-
-        LinearLayout titles = new LinearLayout(this);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        titles.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView title = Ui.text(this, "NoAd", 34f, R.color.label, Ui.bold(this));
-        title.setLetterSpacing(-0.015f);
-        titles.addView(title);
-        TextView sub = Ui.text(this, "干净浏览，安静使用", 13f, R.color.secondary, Ui.regular(this));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = Ui.dp(this, 3);
-        sub.setLayoutParams(slp);
-        titles.addView(sub);
-        header.addView(titles);
-
-        refreshButton = new ImageView(this);
-        refreshButton.setImageResource(R.drawable.ic_refresh);
-        refreshButton.setImageTintList(ColorStateList.valueOf(Ui.color(this, R.color.blue)));
-        int size = Ui.dp(this, 38);
-        refreshButton.setLayoutParams(new LinearLayout.LayoutParams(size, size));
-        refreshButton.setPadding(Ui.dp(this, 9), Ui.dp(this, 9), Ui.dp(this, 9), Ui.dp(this, 9));
-        refreshButton.setBackground(Ui.rounded(this, Ui.color(this, R.color.fill), 19));
-        refreshButton.setContentDescription("刷新状态");
-        refreshButton.setClickable(true);
-        refreshButton.setFocusable(true);
-        boolean available = !loadingStatus && !actionBusy;
-        refreshButton.setAlpha(available ? 1f : 0.3f);
-        refreshButton.setOnClickListener(v -> {
-            if (!loadingStatus && !actionBusy) reloadStatus(false);
-        });
-        header.addView(refreshButton);
-
-        content.addView(header);
     }
 
     private void addLoadingCard() {
@@ -263,17 +237,15 @@ public class MainActivity extends Activity {
     private void addHero() {
         boolean enabled = status.config.enabled;
         boolean active = enabled && status.moduleFound && status.daemonRunning;
-        int start = Ui.color(this, active ? R.color.hero_start : R.color.hero_off_start);
-        int end = Ui.color(this, active ? R.color.hero_end : R.color.hero_off_end);
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setBackground(Ui.gradient(this, start, end, 22));
+        hero.setBackground(Ui.rounded(this,
+                Ui.color(this, active ? R.color.hero_bg : R.color.hero_off_bg), 28));
         hero.setClipToOutline(true);
-        hero.setPadding(Ui.dp(this, 20), Ui.dp(this, 19), Ui.dp(this, 18), Ui.dp(this, 17));
-        hero.setMinimumHeight(Ui.dp(this, 148));
+        hero.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.topMargin = Ui.dp(this, 18);
+        hlp.topMargin = Ui.dp(this, 4);
         hero.setLayoutParams(hlp);
 
         LinearLayout top = new LinearLayout(this);
@@ -281,24 +253,24 @@ public class MainActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
 
         FrameLayout badge = new FrameLayout(this);
-        GradientDrawable circle = new GradientDrawable();
-        circle.setShape(GradientDrawable.OVAL);
-        circle.setColor(Color.argb(56, 255, 255, 255));
-        badge.setBackground(circle);
-        badge.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
-        ImageView shield = Ui.iconView(this, R.drawable.ic_shield, Color.WHITE, 40);
-        shield.setPadding(Ui.dp(this, 9), Ui.dp(this, 9), Ui.dp(this, 9), Ui.dp(this, 9));
+        badge.setBackground(Ui.rounded(this,
+                Ui.color(this, active ? R.color.hero_badge : R.color.hero_off_badge), 22));
+        badge.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+        ImageView shield = Ui.iconView(this, R.drawable.ic_shield,
+                Ui.color(this, active ? R.color.hero_icon : R.color.hero_off_icon), 24);
         badge.addView(shield, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         top.addView(badge);
 
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tlp.leftMargin = Ui.dp(this, 10);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.leftMargin = Ui.dp(this, 12);
         titles.setLayoutParams(tlp);
 
-        TextView title = Ui.text(this, active ? "保护已开启" : "保护已暂停", 22f, R.color.white, Ui.bold(this));
+        TextView title = Ui.text(this, active ? "保护已开启" : "保护已暂停", 21f,
+                active ? R.color.hero_on : R.color.hero_off_on, Ui.medium(this));
         titles.addView(title);
         String heroSub;
         if (!status.moduleFound) heroSub = "NoAd 模块不可用";
@@ -307,29 +279,31 @@ public class MainActivity extends Activity {
         else if (status.runtime.vpnPaused) heroSub = "VPN / 加速器运行中，透明过滤已暂停";
         else if (!status.runtimeErrors().isEmpty()) heroSub = "部分防护异常，请查看下方提示";
         else heroSub = "正在过滤广告与追踪器";
-        TextView sub = Ui.text(this, heroSub, 12.5f, R.color.hero_subtitle, Ui.regular(this));
+        TextView sub = Ui.text(this, heroSub, 13f,
+                active ? R.color.hero_sub : R.color.hero_off_sub, Ui.regular(this));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = Ui.dp(this, 3);
+        slp.topMargin = Ui.dp(this, 2);
         sub.setLayoutParams(slp);
         titles.addView(sub);
         top.addView(titles);
 
-        final IosSwitch master = new IosSwitch(this);
+        final MaterialSwitch master = new MaterialSwitch(this);
         master.setChecked(enabled, false);
         master.setContentDescription("保护总开关");
         master.setEnabled(canModify());
-        if (!canModify()) master.setAlpha(0.6f);
+        if (!canModify()) master.setAlpha(0.5f);
         master.setOnCheckedChangeListener((view, checked) -> requestConfig("enabled", checked ? "1" : "0"));
         top.addView(master);
         hero.addView(top);
 
-        TextView summary = Ui.text(this, heroSummary(), 12.5f, R.color.hero_subtitle, Ui.regular(this));
-        summary.setSingleLine(true);
+        TextView summary = Ui.text(this, heroSummary(), 13f,
+                active ? R.color.hero_sub : R.color.hero_off_sub, Ui.regular(this));
+        summary.setMaxLines(2);
         summary.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams smlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        smlp.topMargin = Ui.dp(this, 15);
+        smlp.topMargin = Ui.dp(this, 14);
         summary.setLayoutParams(smlp);
         hero.addView(summary);
 
@@ -392,8 +366,8 @@ public class MainActivity extends Activity {
         content.addView(card);
     }
 
-    private IosSwitch makeSwitch(boolean checked, boolean enabled, IosSwitch.OnCheckedChangeListener listener) {
-        IosSwitch sw = new IosSwitch(this);
+    private MaterialSwitch makeSwitch(boolean checked, boolean enabled, MaterialSwitch.OnCheckedChangeListener listener) {
+        MaterialSwitch sw = new MaterialSwitch(this);
         sw.setChecked(checked, false);
         sw.setEnabled(enabled);
         sw.setOnCheckedChangeListener(listener);
@@ -402,11 +376,12 @@ public class MainActivity extends Activity {
 
     private void addProtectionSection() {
         content.addView(Ui.sectionLabel(this, "防护"));
-        LinearLayout card = Ui.card(this);
         boolean modify = canModify();
+        boolean maintain = canMaintain();
 
         // Hosts
-        IosSwitch hostsSwitch = makeSwitch(status.config.hostsEnabled, modify,
+        LinearLayout hostsCard = newProtectionCard(true);
+        MaterialSwitch hostsSwitch = makeSwitch(status.config.hostsEnabled, modify,
                 (v, checked) -> requestConfig("hosts_enabled", checked ? "1" : "0"));
         hostsSwitch.setContentDescription("Hosts 规则开关");
         String hostsSub;
@@ -414,41 +389,114 @@ public class MainActivity extends Activity {
         else if (!status.config.enabled) hostsSub = "已配置 · 全局保护已暂停";
         else if (status.hosts.count == 0) hostsSub = "规则尚未加载";
         else hostsSub = "已加载 " + number(status.hosts.count) + " 条 · 更新于 " + relativeTime(status.hosts.lastUpdateUnix);
-        addRow(card, Ui.row(this, R.drawable.ic_shield, R.color.orange, "Hosts 规则", hostsSub,
+        addRow(hostsCard, Ui.row(this, R.drawable.ic_shield, R.color.orange, "Hosts 规则", hostsSub,
                 hostsSwitch, false, modify, null), true);
+        LinearLayout hostsActions = Ui.actionGroup(this);
+        addProtectionAction(hostsActions, R.drawable.ic_rules, "Hosts 规则管理",
+                "自定义域名与白名单", maintain, true, v -> openRules(RULES_MODE_HOSTS));
+        addProtectionAction(hostsActions, R.drawable.ic_globe, "规则集订阅",
+                "管理外部规则集与镜像地址", maintain, true, v -> {
+                    if (!canMaintain()) return;
+                    startActivity(new Intent(MainActivity.this, SubscriptionsActivity.class));
+                });
+        String updateSub = status.hosts.lastUpdateUnix > 0
+                ? "上次更新 " + relativeTime(status.hosts.lastUpdateUnix)
+                : "从 sources.txt 下载并合并规则";
+        addProtectionAction(hostsActions, R.drawable.ic_refresh, "立即更新 Hosts 规则",
+                updateSub, maintain, true, v -> updateHosts());
+        attachActionGroup(hostsCard, hostsActions);
 
         // DNS
-        IosSwitch dnsSwitch = makeSwitch(status.config.dnsEnabled, modify,
+        LinearLayout dnsCard = newProtectionCard(false);
+        MaterialSwitch dnsSwitch = makeSwitch(status.config.dnsEnabled, modify,
                 (v, checked) -> requestConfig("dns_enabled", checked ? "1" : "0"));
         dnsSwitch.setContentDescription("DNS 过滤开关");
-        addRow(card, Ui.row(this, R.drawable.ic_globe, R.color.blue, "DNS 过滤", dnsSubtitle(),
-                dnsSwitch, false, modify, null), false);
+        addRow(dnsCard, Ui.row(this, R.drawable.ic_globe, R.color.blue, "DNS 过滤", dnsSubtitle(),
+                dnsSwitch, false, modify, null), true);
 
-        // HTTPS (tapping the text opens the three-state chooser)
-        IosSwitch httpsSwitch = makeSwitch(status.httpsModeEnabled(), modify, (v, checked) -> {
+        // HTTPS
+        LinearLayout httpsCard = newProtectionCard(false);
+        MaterialSwitch httpsSwitch = makeSwitch(status.httpsModeEnabled(), modify, (v, checked) -> {
             if (checked) requestConfig("https_mode", "sni");
             else requestConfig("https_mode", "off");
         });
         httpsSwitch.setContentDescription("HTTPS 过滤开关");
-        View httpsRow = Ui.row(this, R.drawable.ic_lock, R.color.green, "HTTPS 过滤", httpsSubtitle(),
-                httpsSwitch, false, modify, v -> showHttpsChooser());
-        addRow(card, httpsRow, false);
+        addRow(httpsCard, Ui.row(this, R.drawable.ic_lock, R.color.green, "HTTPS 过滤", httpsSubtitle(),
+                httpsSwitch, false, modify, null), true);
+        LinearLayout httpsActions = Ui.actionGroup(this);
+        addProtectionAction(httpsActions, R.drawable.ic_shield, "HTTPS 模式",
+                "当前：" + httpsModeLabel(), modify, true, v -> showHttpsChooser());
+        addProtectionAction(httpsActions, R.drawable.ic_rules, "HTTPS 规则与解密绕过",
+                "编辑 URL 规则与绕过域名", maintain, true, v -> openRules(RULES_MODE_HTTPS));
+        addProtectionAction(httpsActions, R.drawable.ic_download, "导出 CA 证书",
+                "保存到 Download/NoAd-CA.crt", maintain, true, v -> exportCA());
+        String caSub;
+        if (!status.ca.exists) caSub = "证书尚未生成";
+        else caSub = "系统信任：" + (status.ca.trusted ? "是" : "否（重启后生效）")
+                + " · 有效期至 " + date(status.ca.notAfter);
+        addProtectionAction(httpsActions, R.drawable.ic_lock, "NoAd Root CA",
+                caSub, true, false, null);
+        attachActionGroup(httpsCard, httpsActions);
 
         // VPN / accelerator compatibility
-        IosSwitch vpnSwitch = makeSwitch(status.config.vpnCompat, modify,
+        LinearLayout vpnCard = newProtectionCard(false);
+        MaterialSwitch vpnSwitch = makeSwitch(status.config.vpnCompat, modify,
                 (v, checked) -> requestConfig("vpn_compat", checked ? "1" : "0"));
         vpnSwitch.setContentDescription("VPN 与加速器兼容开关");
-        addRow(card, Ui.row(this, R.drawable.ic_globe, R.color.green, "VPN / 加速器兼容",
-                vpnSubtitle(), vpnSwitch, false, modify, null), false);
+        addRow(vpnCard, Ui.row(this, R.drawable.ic_globe, R.color.green, "VPN / 加速器兼容",
+                vpnSubtitle(), vpnSwitch, false, modify, null), true);
 
         // Ad cache cleanup
-        IosSwitch cleanupSwitch = makeSwitch(status.config.cleanupEnabled, modify,
+        LinearLayout cleanupCard = newProtectionCard(false);
+        MaterialSwitch cleanupSwitch = makeSwitch(status.config.cleanupEnabled, modify,
                 (v, checked) -> requestConfig("cleanup_enabled", checked ? "1" : "0"));
         cleanupSwitch.setContentDescription("广告缓存定时清理开关");
-        addRow(card, Ui.row(this, R.drawable.ic_clean, R.color.teal, "广告缓存清理", cleanupSubtitle(),
-                cleanupSwitch, false, modify, null), false);
+        addRow(cleanupCard, Ui.row(this, R.drawable.ic_clean, R.color.teal, "广告缓存清理", cleanupSubtitle(),
+                cleanupSwitch, false, modify, null), true);
+        LinearLayout cleanupActions = Ui.actionGroup(this);
+        addProtectionAction(cleanupActions, R.drawable.ic_clean, "立即清理广告缓存",
+                "扫描应用缓存中的广告 SDK 目录", maintain, true, v -> cleanNow());
+        attachActionGroup(cleanupCard, cleanupActions);
+    }
 
+    private LinearLayout newProtectionCard(boolean first) {
+        LinearLayout card = Ui.card(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, first ? 0 : 10);
+        card.setLayoutParams(lp);
         content.addView(card);
+        return card;
+    }
+
+    private void addProtectionAction(LinearLayout group, int iconRes, String title, String subtitle,
+                                     boolean enabled, boolean chevron, View.OnClickListener onClick) {
+        Ui.addRow(group, Ui.actionRow(this, iconRes, title, subtitle, chevron, enabled, onClick),
+                group.getChildCount() == 0);
+    }
+
+    private void attachActionGroup(LinearLayout card, LinearLayout group) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = Ui.dp(this, 12);
+        lp.rightMargin = Ui.dp(this, 12);
+        lp.topMargin = Ui.dp(this, 4);
+        lp.bottomMargin = Ui.dp(this, 12);
+        card.addView(group, lp);
+    }
+
+    private void openRules(String mode) {
+        if (!canMaintain()) return;
+        Intent intent = new Intent(this, RulesActivity.class);
+        intent.putExtra("mode", mode);
+        startActivityForResult(intent, REQ_RULES);
+    }
+
+    private String httpsModeLabel() {
+        String mode = status.config.httpsMode;
+        if ("mitm".equals(mode)) return "解密过滤（实验性）";
+        if ("sni".equals(mode)) return "域名拦截（推荐）";
+        return "关闭";
     }
 
     private void addRow(LinearLayout card, View row, boolean first) {
@@ -548,52 +596,19 @@ public class MainActivity extends Activity {
         LinearLayout card = Ui.card(this);
         boolean maintain = canMaintain();
 
-        addRow(card, Ui.row(this, R.drawable.ic_rules, R.color.purple, "规则管理",
-                "编辑 Hosts、白名单、URL 规则与解密绕过", null, true, maintain,
-                v -> {
-                    if (!canMaintain()) return;
-                    startActivityForResult(new Intent(this, RulesActivity.class), REQ_RULES);
-                }), true);
-
-        addRow(card, Ui.row(this, R.drawable.ic_globe, R.color.blue, "规则集订阅",
-                "管理外部规则集订阅与镜像地址", null, true, maintain,
-                v -> {
-                    if (!canMaintain()) return;
-                    startActivity(new Intent(this, SubscriptionsActivity.class));
-                }), false);
-
         addRow(card, Ui.row(this, R.drawable.ic_apps, R.color.pink, "排除应用",
                 appExcludeSubtitle(), null, true, maintain,
                 v -> {
                     if (!canMaintain()) return;
                     startActivity(new Intent(this, AppExcludeActivity.class));
-                }), false);
+                }), true);
 
-        String updateSub = status.hosts.lastUpdateUnix > 0
-                ? "从 sources.txt 更新 · 上次 " + relativeTime(status.hosts.lastUpdateUnix)
-                : "从 sources.txt 下载并合并规则";
-        addRow(card, Ui.row(this, R.drawable.ic_refresh, R.color.blue, "立即更新 Hosts 规则", updateSub,
-                null, true, maintain, v -> updateHosts()), false);
-
-        addRow(card, Ui.row(this, R.drawable.ic_clean, R.color.teal, "立即清理广告缓存",
-                "扫描应用缓存中的广告 SDK 目录", null, true, maintain, v -> cleanNow()), false);
-
-        addRow(card, Ui.row(this, R.drawable.ic_log, R.color.tertiary, "运行日志",
+        addRow(card, Ui.row(this, R.drawable.ic_log, R.color.purple, "运行日志",
                 "查看后台、规则更新、挂载、安装与应用日志", null, true, maintain,
                 v -> {
                     if (!canMaintain()) return;
                     startActivity(new Intent(MainActivity.this, LogsActivity.class));
                 }), false);
-
-        addRow(card, Ui.row(this, R.drawable.ic_download, R.color.indigo, "导出 CA 证书",
-                "保存到 Download/NoAd-CA.crt", null, true, maintain, v -> exportCA()), false);
-
-        String caSub;
-        if (!status.ca.exists) caSub = "证书尚未生成";
-        else caSub = "系统信任：" + (status.ca.trusted ? "是" : "否（重启后生效）")
-                + " · 有效期至 " + date(status.ca.notAfter);
-        addRow(card, Ui.row(this, R.drawable.ic_lock, status.ca.trusted ? R.color.green : R.color.orange,
-                "NoAd Root CA", caSub, null, false, true, null), false);
 
         content.addView(card);
     }
@@ -686,7 +701,7 @@ public class MainActivity extends Activity {
                     : (json != null ? json.optString("error", "设置失败") : "设置失败");
             AppLog.w("config", "设置失败 " + key + "=" + value + ": " + msg);
             render();
-            IosDialog.showAlert(this, "设置失败", msg, "好", () -> {
+            MaterialDialog.showAlert(this, "设置失败", msg, "好", () -> {
                 if (!isFinishing()) reloadStatus(false);
             });
         });
@@ -697,7 +712,7 @@ public class MainActivity extends Activity {
         final String[] options = new String[]{"关闭", "域名拦截（推荐）", "解密过滤（实验性）"};
         int selected = "off".equals(status.config.httpsMode) ? 0
                 : ("mitm".equals(status.config.httpsMode) ? 2 : 1);
-        IosDialog.showActionSheet(this, "HTTPS 过滤",
+        MaterialDialog.showActionSheet(this, "HTTPS 过滤",
                 "域名拦截只读取 TLS SNI，不解密流量。解密过滤只对命中 URL 规则且支持 HTTP/1.1 的连接生效，其他连接自动保持直连。",
                 options, selected, index -> {
                     if (index == -1 || index == selected) return;
@@ -708,10 +723,10 @@ public class MainActivity extends Activity {
                     } else {
                         String extra = (status.ca.exists && status.ca.trusted) ? ""
                                 : "\n\n当前 CA 尚未被系统信任：启用后需要重启设备，在生效前会自动保持域名拦截。";
-                        IosDialog.showConfirm(this, "启用解密过滤？",
+                        MaterialDialog.showConfirm(this, "启用解密过滤？",
                                 "NoAd 会使用本机 Root CA，仅对命中 URL 规则且支持 HTTP/1.1 的 HTTPS 连接终止 TLS 并按 URL 规则检查请求。"
                                         + "其他 HTTPS 连接保持直连；若某个被解密域名拒绝证书，会自动回退为直连以避免影响应用联网。"
-                                        + "仍可在“规则管理”的“解密绕过”中排除域名，或关闭解密过滤。" + extra,
+                                        + "仍可在“HTTPS 规则与解密绕过”中排除域名，或关闭解密过滤。" + extra,
                                 "启用", "取消", false, () -> requestConfig("https_mode", "mitm"));
                     }
                 });
@@ -720,7 +735,7 @@ public class MainActivity extends Activity {
     private void beginLongAction(String message) {
         actionBusy = true;
         dismissProgress();
-        activeProgress = IosDialog.showProgress(this, message);
+        activeProgress = MaterialDialog.showProgress(this, message);
     }
 
     private void endLongAction() {
@@ -773,7 +788,7 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            IosDialog.showAlert(this, title, msg, "好", () -> {
+            MaterialDialog.showAlert(this, title, msg, "好", () -> {
                 if (!isFinishing()) reloadStatus(false);
             });
         });
@@ -799,7 +814,7 @@ public class MainActivity extends Activity {
                 AppLog.i("clean", "清理完成：" + msg + "，涉及应用 " + packages);
                 if (packages > 0) msg += "\n涉及 " + packages + " 个应用。";
             }
-            IosDialog.showAlert(this, title, msg, "好", () -> {
+            MaterialDialog.showAlert(this, title, msg, "好", () -> {
                 if (!isFinishing()) reloadStatus(false);
             });
         });
@@ -824,7 +839,7 @@ public class MainActivity extends Activity {
                 msg = "已保存到：\n" + json.optString("path", "/sdcard/Download/NoAd-CA.crt")
                         + "\n\n请妥善保管此文件。任何安装并信任它的设备都应视为可被解密 HTTPS。";
             }
-            IosDialog.showAlert(this, title, msg, "好", null);
+            MaterialDialog.showAlert(this, title, msg, "好", null);
         });
     }
 
@@ -837,14 +852,14 @@ public class MainActivity extends Activity {
             endLongAction();
             if (error != null || release == null) {
                 AppLog.w("update", "检查更新失败：" + (error == null ? "未知错误" : error));
-                IosDialog.showAlert(this, "检查更新失败",
+                MaterialDialog.showAlert(this, "检查更新失败",
                         error == null ? "未知错误" : error, "好", null);
                 return;
             }
             String current = status.moduleVersion == null ? "" : status.moduleVersion;
             if (!AppUpdater.isNewer(release.tagName, current)) {
                 AppLog.i("update", "已是最新版本：" + current + " / " + release.tagName);
-                IosDialog.showAlert(this, "已是最新版本",
+                MaterialDialog.showAlert(this, "已是最新版本",
                         "当前版本：" + (current.isEmpty() ? "未知" : current)
                                 + (release.tagName.isEmpty() ? "" : "\n最新版本：" + release.tagName),
                         "好", null);
@@ -857,7 +872,7 @@ public class MainActivity extends Activity {
                 installer = (installer.isEmpty() ? "" : installer + " ")
                         + "（" + bytes(release.size) + "）";
             }
-            IosDialog.showUpdate(this,
+            MaterialDialog.showUpdate(this,
                     current.trim().isEmpty() ? "未知" : current.trim(),
                     latest.isEmpty() ? "未知" : latest,
                     installer.isEmpty() ? "未知" : installer,
@@ -876,7 +891,7 @@ public class MainActivity extends Activity {
             if (error != null || file == null) {
                 String message = error == null ? "未知错误" : error;
                 AppLog.w("update", "下载更新包失败：" + message);
-                IosDialog.showAlert(this, "下载更新包失败", message, "好", null);
+                MaterialDialog.showAlert(this, "下载更新包失败", message, "好", null);
                 return;
             }
             beginLongAction("正在保存到 Download/NoAd…");
@@ -890,11 +905,11 @@ public class MainActivity extends Activity {
                     if (release.htmlUrl != null && !release.htmlUrl.isEmpty()) {
                         detail += "\n\n也可以从发布页手动下载：\n" + release.htmlUrl;
                     }
-                    IosDialog.showAlert(this, "保存更新包失败", detail, "好", null);
+                    MaterialDialog.showAlert(this, "保存更新包失败", detail, "好", null);
                     return;
                 }
                 AppLog.i("update", "更新包已下载到 " + savedPath);
-                IosDialog.showAlert(this, "更新包已下载",
+                MaterialDialog.showAlert(this, "更新包已下载",
                         "已保存到：\n" + savedPath
                                 + "\n\n请在 Magisk / KernelSU 中手动刷入该 ZIP，然后重启设备。",
                         "好", null);

@@ -60,12 +60,13 @@ public class AppExcludeActivity extends Activity {
         ImageView icon;
         TextView label;
         TextView packageName;
-        IosSwitch toggle;
+        MaterialSwitch toggle;
         View divider;
     }
 
     private final List<AppEntry> allApps = new ArrayList<>();
     private final List<AppEntry> visibleApps = new ArrayList<>();
+    private final Collator collator = Collator.getInstance(Locale.getDefault());
     private final Set<String> selected = new HashSet<>();
     private final Set<String> initialSelected = new HashSet<>();
 
@@ -104,7 +105,7 @@ public class AppExcludeActivity extends Activity {
     public void onBackPressed() {
         if (saving) return;
         if (loaded && !selected.equals(initialSelected)) {
-            IosDialog.showConfirm(this, "放弃更改？", "本次修改的排除应用还没有保存。",
+            MaterialDialog.showConfirm(this, "放弃更改？", "本次修改的排除应用还没有保存。",
                     "放弃", "继续编辑", true, this::finish);
             return;
         }
@@ -116,56 +117,16 @@ public class AppExcludeActivity extends Activity {
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setBackgroundColor(Ui.color(this, R.color.bg));
 
-        FrameLayout topBar = new FrameLayout(this);
-        topBar.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
-        topBar.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
-
-        LinearLayout back = new LinearLayout(this);
-        back.setOrientation(LinearLayout.HORIZONTAL);
-        back.setGravity(Gravity.CENTER_VERTICAL);
-        back.setClickable(true);
-        back.setFocusable(true);
-        back.setForeground(Ui.ripple(this, Ui.color(this, R.color.pressed)));
-        ImageView backIcon = Ui.iconView(this, R.drawable.ic_chevron_left, Ui.color(this, R.color.blue), 20);
-        back.addView(backIcon, new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
-        TextView backText = Ui.text(this, "返回", 17f, R.color.blue, Ui.regular(this));
-        back.addView(backText);
-        back.setPadding(Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
-        back.setOnClickListener(v -> onBackPressed());
-        topBar.addView(back, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.START | Gravity.CENTER_VERTICAL));
-
-        TextView title = Ui.text(this, "排除应用", 17f, R.color.label, Ui.semibold(this));
-        title.setGravity(Gravity.CENTER);
-        topBar.addView(title, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER));
-
-        saveButton = Ui.text(this, "保存", 17f, R.color.blue, Ui.semibold(this));
-        saveButton.setGravity(Gravity.CENTER);
-        saveButton.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
-        saveButton.setClickable(true);
-        saveButton.setFocusable(true);
-        saveButton.setForeground(Ui.ripple(this, Ui.color(this, R.color.pressed)));
-        saveButton.setOnClickListener(v -> save());
+        LinearLayout topBar = Ui.topBar(this, "排除应用", true);
+        saveButton = Ui.textButton(this, "保存", v -> save());
         saveButton.setEnabled(false);
-        saveButton.setAlpha(0.35f);
-        topBar.addView(saveButton, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.END | Gravity.CENTER_VERTICAL));
-
+        saveButton.setAlpha(0.38f);
+        topBar.addView(saveButton);
         outer.addView(topBar);
 
-        View topLine = new View(this);
-        topLine.setBackgroundColor(Ui.color(this, R.color.separator));
-        outer.addView(topLine, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.5f))));
-
         TextView note = Ui.text(this,
-                "所选应用不会经过 NoAd 的 DNS 与 HTTPS 透明过滤；系统级 Hosts 规则仍然生效。保存后立即应用。",
-                12.5f, R.color.secondary, Ui.regular(this));
+                "已开启排除的应用优先显示。所选应用不会经过 NoAd 的 DNS 与 HTTPS 透明过滤；系统级 Hosts 规则仍然生效。保存后立即应用。",
+                13f, R.color.secondary, Ui.regular(this));
         note.setLineSpacing(Ui.dp(this, 2f), 1f);
         LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -185,8 +146,19 @@ public class AppExcludeActivity extends Activity {
         searchEdit.setHintTextColor(Ui.color(this, R.color.tertiary));
         searchEdit.setTypeface(Ui.regular(this));
         searchEdit.setGravity(Gravity.CENTER_VERTICAL);
-        searchEdit.setBackground(Ui.rounded(this, Ui.color(this, R.color.card), 10));
-        searchEdit.setPadding(Ui.dp(this, 14), Ui.dp(this, 11), Ui.dp(this, 14), Ui.dp(this, 11));
+        searchEdit.setBackground(Ui.rounded(this, Ui.color(this, R.color.fill), 28));
+        searchEdit.setMinHeight(Ui.dp(this, 48));
+        searchEdit.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
+        try {
+            Drawable searchIcon = getDrawable(R.drawable.ic_search);
+            if (searchIcon != null) {
+                searchIcon = searchIcon.mutate();
+                searchIcon.setTint(Ui.color(this, R.color.secondary));
+                searchEdit.setCompoundDrawablesWithIntrinsicBounds(searchIcon, null, null, null);
+                searchEdit.setCompoundDrawablePadding(Ui.dp(this, 12));
+            }
+        } catch (Exception ignored) {
+        }
         LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         searchLp.leftMargin = Ui.dp(this, 16);
@@ -250,7 +222,7 @@ public class AppExcludeActivity extends Activity {
         loaded = false;
         updateSaveState();
         dismissProgress();
-        activeProgress = IosDialog.showProgress(this, "正在读取排除列表…");
+        activeProgress = MaterialDialog.showProgress(this, "正在读取排除列表…");
         NoadModule.fetchExcludedApps((json, error) -> {
             if (isFinishing() || isDestroyed()) return;
             dismissProgress();
@@ -259,7 +231,7 @@ public class AppExcludeActivity extends Activity {
                 updateSaveState();
                 String message = error != null ? error
                         : (json != null ? json.optString("error", "读取排除列表失败") : "读取排除列表失败");
-                IosDialog.showAlert(this, "读取排除列表失败", message, "好", this::finish);
+                MaterialDialog.showAlert(this, "读取排除列表失败", message, "好", this::finish);
                 return;
             }
             selected.clear();
@@ -282,7 +254,7 @@ public class AppExcludeActivity extends Activity {
         loading = true;
         updateSaveState();
         dismissProgress();
-        activeProgress = IosDialog.showProgress(this, "正在读取应用列表…");
+        activeProgress = MaterialDialog.showProgress(this, "正在读取应用列表…");
         final PackageManager pm = getPackageManager();
         final String selfPackage = getPackageName();
         if (appExecutor == null) appExecutor = Executors.newSingleThreadExecutor();
@@ -315,9 +287,9 @@ public class AppExcludeActivity extends Activity {
                         if (found.size() >= MAX_APPS) break;
                     }
                 }
-                final Collator collator = Collator.getInstance(Locale.getDefault());
+                final Collator sortCollator = Collator.getInstance(Locale.getDefault());
                 Collections.sort(found, (a, b) -> {
-                    int compared = collator.compare(a.label, b.label);
+                    int compared = sortCollator.compare(a.label, b.label);
                     if (compared != 0) return compared;
                     return a.packageName.compareTo(b.packageName);
                 });
@@ -339,7 +311,7 @@ public class AppExcludeActivity extends Activity {
                 applyFilter();
                 updateSaveState();
                 if (errorText != null) {
-                    IosDialog.showAlert(this, "读取应用列表失败", errorText, "好", null);
+                    MaterialDialog.showAlert(this, "读取应用列表失败", errorText, "好", null);
                 }
             });
         });
@@ -356,6 +328,14 @@ public class AppExcludeActivity extends Activity {
                 visibleApps.add(entry);
             }
         }
+        Collections.sort(visibleApps, (a, b) -> {
+            boolean aSelected = selected.contains(a.packageName);
+            boolean bSelected = selected.contains(b.packageName);
+            if (aSelected != bSelected) return aSelected ? -1 : 1;
+            int compared = collator.compare(a.label, b.label);
+            if (compared != 0) return compared;
+            return a.packageName.compareTo(b.packageName);
+        });
         adapter.notifyDataSetChanged();
         if (emptyView != null) {
             emptyView.setText(query.isEmpty() ? "没有可选择的已安装应用" : "没有找到匹配的应用");
@@ -366,7 +346,7 @@ public class AppExcludeActivity extends Activity {
         if (saveButton == null) return;
         boolean canSave = loaded && !loading && !saving && !selected.equals(initialSelected);
         saveButton.setEnabled(canSave);
-        saveButton.setAlpha(canSave ? 1f : 0.35f);
+        saveButton.setAlpha(canSave ? 1f : 0.38f);
     }
 
     private void save() {
@@ -374,7 +354,7 @@ public class AppExcludeActivity extends Activity {
         saving = true;
         updateSaveState();
         dismissProgress();
-        activeProgress = IosDialog.showProgress(this, "正在保存…");
+        activeProgress = MaterialDialog.showProgress(this, "正在保存…");
         JSONArray packages = new JSONArray();
         for (AppEntry entry : allApps) {
             if (selected.contains(entry.packageName)) packages.put(entry.packageName);
@@ -387,7 +367,7 @@ public class AppExcludeActivity extends Activity {
                 String message = error != null ? error
                         : (json != null ? json.optString("error", "保存排除列表失败") : "保存排除列表失败");
                 updateSaveState();
-                IosDialog.showAlert(this, "保存失败", message, "好", null);
+                MaterialDialog.showAlert(this, "保存失败", message, "好", null);
                 return;
             }
             initialSelected.clear();
@@ -455,13 +435,13 @@ public class AppExcludeActivity extends Activity {
                 texts.setLayoutParams(new LinearLayout.LayoutParams(
                         0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                TextView label = Ui.text(AppExcludeActivity.this, "", 15.5f,
-                        R.color.label, Ui.regular(AppExcludeActivity.this));
+                TextView label = Ui.text(AppExcludeActivity.this, "", 16f,
+                        R.color.label, Ui.medium(AppExcludeActivity.this));
                 label.setMaxLines(1);
                 label.setEllipsize(TextUtils.TruncateAt.END);
                 texts.addView(label);
 
-                TextView packageName = Ui.text(AppExcludeActivity.this, "", 12.5f,
+                TextView packageName = Ui.text(AppExcludeActivity.this, "", 13f,
                         R.color.secondary, Ui.regular(AppExcludeActivity.this));
                 packageName.setMaxLines(1);
                 packageName.setEllipsize(TextUtils.TruncateAt.END);
@@ -471,7 +451,7 @@ public class AppExcludeActivity extends Activity {
                 texts.addView(packageName, packageLp);
                 line.addView(texts);
 
-                IosSwitch toggle = new IosSwitch(AppExcludeActivity.this);
+                MaterialSwitch toggle = new MaterialSwitch(AppExcludeActivity.this);
                 LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 toggleLp.leftMargin = Ui.dp(AppExcludeActivity.this, 8);
@@ -520,6 +500,11 @@ public class AppExcludeActivity extends Activity {
                     selected.remove(entry.packageName);
                 }
                 updateSaveState();
+                if (listView != null) {
+                    listView.postDelayed(() -> {
+                        if (!isFinishing() && !isDestroyed() && !loading) applyFilter();
+                    }, 220);
+                }
             });
             holder.divider.setVisibility(position == visibleApps.size() - 1
                     ? View.GONE : View.VISIBLE);

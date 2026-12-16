@@ -5,19 +5,20 @@ import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.os.Bundle;
 import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.Switch;
 
-/** A compact iOS-style switch drawn by NoAd (no platform theme differences). */
-final class IosSwitch extends View {
+/** Material 3 style switch drawn by NoAd (no platform theme differences). */
+final class MaterialSwitch extends View {
     interface OnCheckedChangeListener {
-        void onCheckedChanged(IosSwitch view, boolean isChecked);
+        void onCheckedChanged(MaterialSwitch view, boolean isChecked);
     }
 
     private boolean checked;
@@ -27,18 +28,25 @@ final class IosSwitch extends View {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
+    private final Path checkPath = new Path();
     private final ArgbEvaluator evaluator = new ArgbEvaluator();
     private final int trackOn;
     private final int trackOff;
-    private final int thumbColor;
-    private final float thumbInset;
+    private final int outline;
+    private final int thumbOn;
+    private final int thumbOff;
+    private final int checkColor;
 
-    IosSwitch(Context context) {
+    MaterialSwitch(Context context) {
         super(context);
-        trackOn = context.getColor(R.color.switch_on);
-        trackOff = context.getColor(R.color.switch_off);
-        thumbColor = context.getColor(R.color.switch_thumb);
-        thumbInset = Ui.dp(context, 2f);
+        trackOn = context.getColor(R.color.switch_track_on);
+        trackOff = context.getColor(R.color.switch_track_off);
+        outline = context.getColor(R.color.switch_outline);
+        thumbOn = context.getColor(R.color.switch_thumb_on);
+        thumbOff = context.getColor(R.color.switch_thumb_off);
+        checkColor = context.getColor(R.color.switch_check);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
         setClickable(true);
         setFocusable(true);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
@@ -77,8 +85,8 @@ final class IosSwitch extends View {
             return;
         }
         animator = ValueAnimator.ofFloat(fraction, target);
-        animator.setDuration(190);
-        animator.setInterpolator(new AccelerateDecelerateInterpolator());
+        animator.setDuration(210);
+        animator.setInterpolator(new PathInterpolator(0.4f, 0f, 0.2f, 1f));
         animator.addUpdateListener(a -> {
             fraction = (float) a.getAnimatedValue();
             invalidate();
@@ -141,8 +149,8 @@ final class IosSwitch extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int w = resolveSize(Ui.dp(getContext(), 51), widthMeasureSpec);
-        int h = resolveSize(Ui.dp(getContext(), 31), heightMeasureSpec);
+        int w = resolveSize(Ui.dp(getContext(), 52), widthMeasureSpec);
+        int h = resolveSize(Ui.dp(getContext(), 32), heightMeasureSpec);
         setMeasuredDimension(w, h);
     }
 
@@ -158,8 +166,7 @@ final class IosSwitch extends View {
 
     @Override
     public void getHitRect(Rect outRect) {
-        // Expand the 31dp-high visual to a more forgiving touch target.
-        int dh = Ui.dp(getContext(), 7);
+        int dh = Ui.dp(getContext(), 6);
         int dw = Ui.dp(getContext(), 4);
         outRect.set(getLeft() - dw, getTop() - dh, getRight() + dw, getBottom() + dh);
     }
@@ -167,26 +174,55 @@ final class IosSwitch extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        Context c = getContext();
         float w = getWidth();
         float h = getHeight();
         float radius = h / 2f;
         rect.set(0, 0, w, h);
 
-        int blended = (int) evaluator.evaluate(fraction, trackOff, trackOn);
-        paint.setColor(blended);
+        // Track fill.
+        int track = (int) evaluator.evaluate(fraction, trackOff, trackOn);
         paint.setStyle(Paint.Style.FILL);
+        paint.setColor(track);
         canvas.drawRoundRect(rect, radius, radius, paint);
 
-        float thumbRadius = h / 2f - thumbInset;
-        float travel = w - 2f * thumbInset - 2f * thumbRadius;
-        if (travel < 0) travel = 0;
-        float cx = thumbInset + thumbRadius + travel * fraction;
-        float cy = h / 2f;
+        // Track outline fades out as the switch turns on.
+        float outlineAlpha = 1f - fraction;
+        if (outlineAlpha > 0.01f) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, Ui.dp(c, 2f)));
+            paint.setColor(withAlpha(outline, Math.round(outlineAlpha * 255f)));
+            float inset = Ui.dp(c, 1f);
+            rect.set(inset, inset, w - inset, h - inset);
+            canvas.drawRoundRect(rect, radius - inset, radius - inset, paint);
+        }
 
-        // Soft one-pixel-like shadow under the thumb.
-        paint.setColor(0x26000000);
-        canvas.drawCircle(cx, cy + Ui.dp(getContext(), 0.5f), thumbRadius + Ui.dp(getContext(), 0.35f), paint);
-        paint.setColor(thumbColor);
+        // Thumb grows from 16dp to 24dp and travels to the end.
+        float thumbRadius = Ui.dp(c, 8f) + Ui.dp(c, 4f) * fraction;
+        float start = h / 2f;
+        float end = w - h / 2f;
+        float cx = start + (end - start) * fraction;
+        float cy = h / 2f;
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor((int) evaluator.evaluate(fraction, thumbOff, thumbOn));
         canvas.drawCircle(cx, cy, thumbRadius, paint);
+
+        // Material 3 check mark in the checked thumb.
+        if (fraction > 0.45f) {
+            float iconAlpha = Math.min(1f, (fraction - 0.45f) / 0.35f);
+            float unit = Ui.dp(c, 1f);
+            checkPath.reset();
+            checkPath.moveTo(cx - 4.4f * unit, cy + 0.4f * unit);
+            checkPath.lineTo(cx - 1.3f * unit, cy + 3.4f * unit);
+            checkPath.lineTo(cx + 4.6f * unit, cy - 3.1f * unit);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Ui.dp(c, 1.8f));
+            paint.setColor(withAlpha(checkColor, Math.round(iconAlpha * 255f)));
+            canvas.drawPath(checkPath, paint);
+        }
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((Math.max(0, Math.min(255, alpha))) << 24);
     }
 }

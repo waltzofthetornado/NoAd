@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -136,4 +137,31 @@ func contains(s, part string) bool {
 		}
 	}
 	return false
+}
+
+func TestExcludedUIDsFromAppDataDirectories(t *testing.T) {
+	root := t.TempDir()
+	for _, user := range []string{"0", "10"} {
+		if err := os.MkdirAll(filepath.Join(root, user, "com.example.piliplus"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "0", "com.other.app"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	owner := func(path string, info os.FileInfo) (int, error) {
+		if strings.Contains(filepath.ToSlash(path), "/10/") {
+			return 1010446, nil
+		}
+		return 10446, nil
+	}
+	got := uidsFromDataDirsWithOwner([]string{root}, []string{"com.example.piliplus"}, owner)
+	sort.Ints(got)
+	want := []int{10446, 1010446}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("uids=%v want %v", got, want)
+	}
+	if got := uidsFromDataDirsWithOwner([]string{root}, []string{"com.missing.app"}, owner); len(got) != 0 {
+		t.Fatalf("missing package produced UIDs: %v", got)
+	}
 }

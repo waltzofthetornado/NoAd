@@ -179,6 +179,8 @@ func cmdDaemon(args []string) int {
 		}
 		if appEx.Error != "" {
 			rt.AppExcludeError = appEx.Error
+		} else if len(appEx.Packages) > 0 && len(appEx.UIDs) == 0 {
+			rt.AppExcludeError = "排除应用尚未解析到 UID，无法为它们绕过 DNS/HTTPS 透明过滤"
 		}
 		// Make sure CA and hosts state follow configuration. These helpers are
 		// idempotent and are also called from post-fs-data.sh.

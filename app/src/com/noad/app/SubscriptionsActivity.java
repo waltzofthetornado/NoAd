@@ -57,51 +57,12 @@ public class SubscriptionsActivity extends Activity {
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setBackgroundColor(Ui.color(this, R.color.bg));
 
-        FrameLayout topBar = new FrameLayout(this);
-        topBar.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
-        topBar.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
-
-        LinearLayout back = new LinearLayout(this);
-        back.setOrientation(LinearLayout.HORIZONTAL);
-        back.setGravity(Gravity.CENTER_VERTICAL);
-        back.setClickable(true);
-        back.setFocusable(true);
-        back.setForeground(Ui.ripple(this, Ui.color(this, R.color.pressed)));
-        ImageView backIcon = Ui.iconView(this, R.drawable.ic_chevron_left, Ui.color(this, R.color.blue), 20);
-        back.addView(backIcon, new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
-        TextView backText = Ui.text(this, "返回", 17f, R.color.blue, Ui.regular(this));
-        back.addView(backText);
-        back.setPadding(Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
-        back.setOnClickListener(v -> onBackPressed());
-        topBar.addView(back, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.START | Gravity.CENTER_VERTICAL));
-
-        TextView title = Ui.text(this, "规则集订阅", 17f, R.color.label, Ui.semibold(this));
-        title.setGravity(Gravity.CENTER);
-        topBar.addView(title, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER));
-
-        addButton = Ui.text(this, "添加", 17f, R.color.blue, Ui.semibold(this));
-        addButton.setGravity(Gravity.CENTER);
-        addButton.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
-        addButton.setClickable(true);
-        addButton.setFocusable(true);
-        addButton.setForeground(Ui.ripple(this, Ui.color(this, R.color.pressed)));
-        addButton.setOnClickListener(v -> {
+        LinearLayout topBar = Ui.topBar(this, "规则集订阅", true);
+        addButton = Ui.textButton(this, "添加", v -> {
             if (!busy) openEditor(-1);
         });
-        topBar.addView(addButton, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.END | Gravity.CENTER_VERTICAL));
+        topBar.addView(addButton);
         outer.addView(topBar);
-
-        View topLine = new View(this);
-        topLine.setBackgroundColor(Ui.color(this, R.color.separator));
-        outer.addView(topLine, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.5f))));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -122,7 +83,7 @@ public class SubscriptionsActivity extends Activity {
         busy = value;
         if (addButton != null) {
             addButton.setEnabled(!busy);
-            addButton.setAlpha(busy ? 0.35f : 1f);
+            addButton.setAlpha(busy ? 0.38f : 1f);
         }
     }
 
@@ -130,7 +91,7 @@ public class SubscriptionsActivity extends Activity {
         if (busy) return;
         setBusy(true);
         dismissProgress();
-        activeProgress = IosDialog.showProgress(this, "正在读取订阅…");
+        activeProgress = MaterialDialog.showProgress(this, "正在读取订阅…");
         NoadModule.fetchSubscriptions((json, error) -> {
             if (isFinishing() || isDestroyed()) return;
             dismissProgress();
@@ -139,9 +100,9 @@ public class SubscriptionsActivity extends Activity {
                 String msg = error != null ? error
                         : (json != null ? json.optString("error", "读取订阅失败") : "读取订阅失败");
                 if (!loaded) {
-                    IosDialog.showAlert(this, "读取订阅失败", msg, "好", this::finish);
+                    MaterialDialog.showAlert(this, "读取订阅失败", msg, "好", this::finish);
                 } else {
-                    IosDialog.showAlert(this, "刷新订阅失败", msg, "好", null);
+                    MaterialDialog.showAlert(this, "刷新订阅失败", msg, "好", null);
                 }
                 return;
             }
@@ -198,7 +159,7 @@ public class SubscriptionsActivity extends Activity {
                 boolean enabled = item.optBoolean("enabled", true);
                 String subtitle = count + " 个订阅地址" + (enabled ? " · 点击编辑" : " · 已停用 · 点击编辑");
 
-                IosSwitch toggle = new IosSwitch(this);
+                MaterialSwitch toggle = new MaterialSwitch(this);
                 toggle.setChecked(enabled, false);
                 toggle.setContentDescription(name + (enabled ? " 已启用" : " 已停用"));
                 toggle.setOnCheckedChangeListener((view, checked) -> toggleSubscription(index, checked));
@@ -273,7 +234,7 @@ public class SubscriptionsActivity extends Activity {
 
         setBusy(true);
         dismissProgress();
-        activeProgress = IosDialog.showProgress(this, "正在应用订阅更改…");
+        activeProgress = MaterialDialog.showProgress(this, "正在应用订阅更改…");
         NoadModule.saveSubscriptions(this, payload, (json, error) -> {
             if (isFinishing() || isDestroyed()) return;
             dismissProgress();
@@ -287,7 +248,7 @@ public class SubscriptionsActivity extends Activity {
             String msg = error != null ? error
                     : (json != null ? json.optString("error", "保存订阅失败") : "保存订阅失败");
             renderList();
-            IosDialog.showAlert(this, "保存订阅失败", msg, "好", null);
+            MaterialDialog.showAlert(this, "保存订阅失败", msg, "好", null);
         });
     }
 
@@ -300,7 +261,7 @@ public class SubscriptionsActivity extends Activity {
             return;
         }
         if (payload.length() >= MAX_SUBSCRIPTIONS) {
-            IosDialog.showAlert(this, "无法添加规则集",
+            MaterialDialog.showAlert(this, "无法添加规则集",
                     "最多只能保存 " + MAX_SUBSCRIPTIONS + " 个规则集，请先删除不用的规则集。",
                     "好", null);
             return;
@@ -316,13 +277,13 @@ public class SubscriptionsActivity extends Activity {
             item.put("enabled", true);
             payload.put(item);
         } catch (Exception e) {
-            IosDialog.showAlert(this, "无法添加规则集", "规则集数据无效。", "好", null);
+            MaterialDialog.showAlert(this, "无法添加规则集", "规则集数据无效。", "好", null);
             return;
         }
 
         setBusy(true);
         dismissProgress();
-        activeProgress = IosDialog.showProgress(this, "正在添加规则集…");
+        activeProgress = MaterialDialog.showProgress(this, "正在添加规则集…");
         NoadModule.saveSubscriptions(this, payload, (json, error) -> {
             if (isFinishing() || isDestroyed()) return;
             dismissProgress();
@@ -336,7 +297,7 @@ public class SubscriptionsActivity extends Activity {
             String msg = error != null ? error
                     : (json != null ? json.optString("error", "保存订阅失败") : "保存订阅失败");
             renderList();
-            IosDialog.showAlert(this, "添加规则集失败", msg, "好", null);
+            MaterialDialog.showAlert(this, "添加规则集失败", msg, "好", null);
         });
     }
 
@@ -375,7 +336,7 @@ public class SubscriptionsActivity extends Activity {
         if (busy) return;
         setBusy(true);
         dismissProgress();
-        activeProgress = IosDialog.showProgress(this, "正在下载并合并规则…");
+        activeProgress = MaterialDialog.showProgress(this, "正在下载并合并规则…");
         NoadModule.updateHosts((json, error) -> {
             if (isFinishing() || isDestroyed()) return;
             dismissProgress();
@@ -399,7 +360,7 @@ public class SubscriptionsActivity extends Activity {
                     }
                 }
             }
-            IosDialog.showAlert(this, title, msg, "好", null);
+            MaterialDialog.showAlert(this, title, msg, "好", null);
         });
     }
 

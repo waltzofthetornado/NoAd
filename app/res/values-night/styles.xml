@@ -3,6 +3,7 @@
     <style name="Theme.NoAd" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:colorAccent">@color/blue</item>
+        <item name="android:windowLightStatusBar">false</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
         <item name="android:windowActionModeOverlay">true</item>

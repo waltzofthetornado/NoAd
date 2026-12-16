@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -196,6 +197,55 @@ func runningExcludedUIDs(packages map[string]struct{}) []int {
 	return uids
 }
 
+// uidsFromDataDirs resolves package UIDs from the ownership of each
+// user's app data directory. This complements /data/system/packages.list and
+// /proc scanning on Android versions where those sources are unavailable or
+// restricted for the module process. On Android, /data/user/<user>/<pkg> is
+// owned by the UID that owns the app's network sockets.
+func uidsFromDataDirs(roots []string, packages []string) []int {
+	return uidsFromDataDirsWithOwner(roots, packages, func(path string, info os.FileInfo) (int, error) {
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			return 0, fmt.Errorf("no stat ownership for %s", path)
+		}
+		return int(st.Uid), nil
+	})
+}
+
+// uidsFromDataDirsWithOwner is separated from uidsFromDataDirs so tests can
+// simulate app directory ownership without requiring privileged chown calls.
+func uidsFromDataDirsWithOwner(roots []string, packages []string,
+	owner func(path string, info os.FileInfo) (int, error)) []int {
+	var uids []int
+	for _, root := range roots {
+		users, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, user := range users {
+			if !user.IsDir() {
+				continue
+			}
+			uid, err := strconv.Atoi(user.Name())
+			if err != nil || uid < 0 || uid >= 1000 {
+				continue
+			}
+			for _, pkg := range packages {
+				path := filepath.Join(root, user.Name(), pkg)
+				info, err := os.Stat(path)
+				if err != nil || !info.IsDir() {
+					continue
+				}
+				appUID, err := owner(path, info)
+				if err == nil && appUID > 0 {
+					uids = append(uids, appUID)
+				}
+			}
+		}
+	}
+	return uids
+}
+
 func resolveExcludedAppUIDs(packages []string) []int {
 	if len(packages) == 0 {
 		return nil
@@ -209,6 +259,7 @@ func resolveExcludedAppUIDs(packages []string) []int {
 		uids = append(uids, parsePackagesListExcludedUIDs(string(data), pkgSet)...)
 	}
 	uids = append(uids, runningExcludedUIDs(pkgSet)...)
+	uids = append(uids, uidsFromDataDirs([]string{"/data/user", "/data/user_de"}, packages)...)
 	sort.Ints(uids)
 	out := uids[:0]
 	for _, uid := range uids {

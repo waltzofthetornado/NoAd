@@ -68,49 +68,10 @@ public class LogsActivity extends Activity {
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setBackgroundColor(Ui.color(this, R.color.bg));
 
-        FrameLayout topBar = new FrameLayout(this);
-        topBar.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
-        topBar.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
-
-        LinearLayout back = new LinearLayout(this);
-        back.setOrientation(LinearLayout.HORIZONTAL);
-        back.setGravity(Gravity.CENTER_VERTICAL);
-        back.setClickable(true);
-        back.setFocusable(true);
-        back.setForeground(Ui.ripple(this, Ui.color(this, R.color.pressed)));
-        ImageView backIcon = Ui.iconView(this, R.drawable.ic_chevron_left, Ui.color(this, R.color.blue), 20);
-        back.addView(backIcon, new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
-        TextView backText = Ui.text(this, "返回", 17f, R.color.blue, Ui.regular(this));
-        back.addView(backText);
-        back.setPadding(Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
-        back.setOnClickListener(v -> finish());
-        topBar.addView(back, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.START | Gravity.CENTER_VERTICAL));
-
-        TextView title = Ui.text(this, "运行日志", 17f, R.color.label, Ui.semibold(this));
-        title.setGravity(Gravity.CENTER);
-        topBar.addView(title, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER));
-
-        TextView refresh = Ui.text(this, "刷新", 17f, R.color.blue, Ui.semibold(this));
-        refresh.setGravity(Gravity.CENTER);
-        refresh.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
-        refresh.setClickable(true);
-        refresh.setFocusable(true);
-        refresh.setForeground(Ui.ripple(this, Ui.color(this, R.color.pressed)));
-        refresh.setOnClickListener(v -> loadCurrent());
-        topBar.addView(refresh, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.END | Gravity.CENTER_VERTICAL));
+        LinearLayout topBar = Ui.topBar(this, "运行日志", true);
+        TextView refresh = Ui.textButton(this, "刷新", v -> loadCurrent());
+        topBar.addView(refresh);
         outer.addView(topBar);
-
-        View topLine = new View(this);
-        topLine.setBackgroundColor(Ui.color(this, R.color.separator));
-        outer.addView(topLine, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 0.5f))));
 
         TextView note = Ui.text(this,
                 "显示最近 " + DISPLAY_LINES + " 行。日志可能包含域名与应用包名，复制或分享前请检查。",
@@ -200,7 +161,7 @@ public class LogsActivity extends Activity {
         activeTab = index;
         for (int i = 0; i < tabViews.length; i++) {
             boolean active = i == activeTab;
-            tabViews[i].setTextColor(Ui.color(this, active ? R.color.white : R.color.secondary));
+            tabViews[i].setTextColor(Ui.color(this, active ? R.color.on_primary : R.color.secondary));
             tabViews[i].setBackground(active
                     ? Ui.rounded(this, Ui.color(this, R.color.blue), 9)
                     : Ui.rounded(this, Ui.color(this, R.color.fill), 9));
