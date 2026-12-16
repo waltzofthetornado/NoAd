@@ -8,7 +8,7 @@
 
 **NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS 域名/解密过滤**，可按应用排除 DNS/HTTPS 透明过滤，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入时和开机后，模块会自动安装/更新名为 **NoAd** 的 Material 3 风格设置应用，无需手动安装；重启后它也会作为系统应用出现。
 
-> 版本 1.0.14 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.0.15 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -30,7 +30,7 @@
 | 定时可靠性 | 上次清理时间写入 `state/cleanup.json`；即使频繁重启，也不会出现“每次开机都清一次”，离线或错过后会在下一次守护进程检查时补做。 |
 | 故障安全 | 应用重定向前后用带 fwmark 的 DNS 请求自检；重定向后再用保留测试域名 `noad-selftest.invalid` 验证本地 DNS 链路。自检失败（离线、路由策略不兼容、防火墙链被清除等）会主动撤掉重定向；守护进程每 30 秒重试，并每 60 秒做一次运行期巡检。后台守护进程使用单实例锁，重复启动的实例会直接退出，不会争抢 `5353`/`18443` 本地端口或清理当前实例已生效的重定向。 |
 | 设置 App | Material 3 风格：顶部应用栏、状态卡、分组卡片、Material 开关与对话框、底部操作表；Hosts / HTTPS / 缓存清理的规则与维护操作直接放在对应防护卡片内。支持浅色/深色模式、三个 HTTPS 模式、Hosts 与 HTTPS 分屏规则编辑、规则集订阅、排除应用、统计、CA 导出与运行日志。App 仅申请版本更新所需的 `INTERNET` 权限和读取已安装应用列表所需的 `QUERY_ALL_PACKAGES` 权限；所有系统操作通过 `su` 调用固定控制脚本。 |
-| 运行日志 | 维护页提供“运行日志”，可查看后台守护进程、Hosts 规则、挂载、应用安装、清理、初始化与 App 操作日志（最多 2000 行），支持关键字搜索、清除、刷新与复制；复制的是当前筛选后的内容。App 自己的检查更新、下载、配置修改等操作也会写入应用日志。 |
+| 运行日志 | 维护页提供“运行日志”，可查看后台守护进程、Hosts 规则、挂载、应用安装、清理、初始化与 App 操作日志（最多 2000 行），支持关键字搜索、清除、刷新与复制；复制的是当前筛选后的内容。后端日志时间跟随 Android 系统时区显示（取不到系统时区时回退为北京时间）。App 自己的检查更新、下载、配置修改等操作也会写入应用日志。 |
 | App 内更新 | 在 App 的“关于”中检查 GitHub Releases 最新版本：优先读取发布资产 `update.json`（不调用会限流的 GitHub API），缺失时回退到 `/releases/latest` 重定向；发现新版本时显示当前版本、最新版本、更新包和可滚动的更新说明。点击“下载更新包”校验 SHA-256 后保存到 `/sdcard/Download/NoAd/NoAd-<tag>.zip`；**不会自动安装**，请在 Magisk / KernelSU 中手动刷入并重启。 |
 | 自动安装设置 | 安装脚本与开机服务调用 `scripts/install-apk.sh`，通过 Android 包管理器 `pm install -r` 自动安装/更新内置 APK；已安装版本的 `versionCode` 不低于模块版本时跳过。日志写入 `/data/adb/noad/log/apk-install.log`，失败时由开机服务重试。 |
 
@@ -38,7 +38,7 @@
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.0.14.zip`（本仓库 Releases，或自行执行构建脚本生成）。
+1. 下载发布包 `NoAd-v1.0.15.zip`（本仓库 Releases，或自行执行构建脚本生成）。
 2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
 3. 安装完成后 **重启设备**。刷入脚本会尝试通过 `pm install -r` 立即安装/更新内置 NoAd 设置应用；若刷入环境无法使用 `pm`，开机的 `service.sh` 会自动重试，日志在 `/data/adb/noad/log/apk-install.log`。
 4. 桌面会出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
@@ -311,7 +311,7 @@ cd backend && go test ./...
 cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .
 
 # 生成 App 更新清单（发布时上传为 update.json）
-tools/make_update_manifest.py --tag v1.0.14 --notes release-notes-v1.0.14.md --dist dist
+tools/make_update_manifest.py --tag v1.0.15 --notes release-notes-v1.0.15.md --dist dist
 
 # 离线重算内置 hosts 基础表（使用 assets/ 中的快照）
 tools/rebuild_base_hosts.sh
@@ -322,7 +322,7 @@ tools/rebuild_base_hosts.sh
 - App 的版本检查优先读取发布资产 `update.json`，不会请求 `api.github.com`；发布新版本时需使用 `tools/make_update_manifest.py` 生成该文件并上传到对应 GitHub Release，同时上传 `SHA256SUMS-<tag>.txt` 供旧版本回退校验。
 - 构建脚本面向 Linux/macOS 主机。如果 Android build-tools 只有 x86_64 二进制而主机是 ARM64，可用 `qemu-x86_64-static` 包装 `aapt2` 和 `zipalign`，并通过环境变量传给 `build_apk.sh`；普通 x86_64 主机可直接使用 SDK 的 build-tools。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建；Material 3 风格由项目内自绘组件实现（顶部应用栏、Material 开关、对话框、底部操作表、卡片与行动区），不引入 Material Components 库。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `114` / `1.0.14`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.14`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `115` / `1.0.15`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.15`。
 
 ### 目录结构
 
@@ -383,6 +383,7 @@ tools/rebuild_base_hosts.sh
 
 ## 更新日志
 
+- **v1.0.15**（2026-12-16）：运行日志及后端生成的其他日志改为跟随 Android 系统时区显示：优先读取系统属性 `persist.sys.timezone`，读取失败时使用 `TZ`，最后回退到北京时间；内置 Go `time/tzdata`，修复日志时间显示为 UTC 的问题。
 - **v1.0.14**（2026-12-16）：HTTPS 解密模式新增酷安信息流推广过滤：对 `api.coolapk.com` 的 `feed/detail`、`feed/replyList`、`main/dataList`、`main/indexV*`、`main/init`、`page/dataList` JSON 响应移除推广卡片、推广回复、精选配件、热搜和指定活动项；上游请求强制未压缩响应，其他请求保持原样，补充单元测试与文档。
 - **v1.0.13**（2026-12-16）：运行日志页新增搜索框（实时筛选、匹配行数、清除）并将单页/后端读取上限从 300 行提升到 2000 行；解密绕过默认加入哔哩哔哩 / PiliPlus 相关域名，升级时对已有配置一次性补齐缺失项，修复开启“解密过滤”后哔哩哔哩 / PiliPlus 仍无法联网的问题；文档补充酷安应用内信息流广告需响应体改写的限制。 
 - **v1.0.12**（2026-12-16）：HTTPS 解密重写为全量 MITM，原生支持 HTTP/2 与 HTTP/1.1：下游 ALPN 同时协商 `h2` 与 `http/1.1`，上游传输启用 HTTP/2，无 ALPN 的客户端按 HTTP/1.1 处理；不再限制“命中 URL 规则 + HTTP/1.1”。白名单、解密绕过、ECH、排除应用、VPN/加速器兼容与证书拒绝后的 10 分钟自动直连回退保持不变；补充全量 MITM 选择、HTTP/2 解密与 ALPN 解析测试。

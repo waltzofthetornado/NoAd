@@ -6,6 +6,7 @@ import (
 )
 
 func main() {
+	configureLogTimezone()
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(2)
