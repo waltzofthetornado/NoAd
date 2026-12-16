@@ -654,7 +654,7 @@ public class MainActivity extends Activity {
     private void addFooter() {
         TextView footer = Ui.text(this,
                 "NoAd 不上传任何应用数据。规则更新与规则集订阅只会访问你配置的地址；版本更新只会访问 GitHub Releases。\n"
-                        + "启用 HTTPS 解密时仅处理命中 URL 规则且支持 HTTP/1.1 的连接；其他 HTTPS 连接保持直连。",
+                        + "启用 HTTPS 解密时会对所有可识别的 HTTPS 连接进行解密检查，原生支持 HTTP/2 与 HTTP/1.1；证书固定或握手失败时自动回退为直连。",
                 12f, R.color.tertiary, Ui.regular(this));
         footer.setGravity(Gravity.CENTER);
         footer.setLineSpacing(Ui.dp(this, 2f), 1f);
@@ -713,7 +713,7 @@ public class MainActivity extends Activity {
         int selected = "off".equals(status.config.httpsMode) ? 0
                 : ("mitm".equals(status.config.httpsMode) ? 2 : 1);
         MaterialDialog.showActionSheet(this, "HTTPS 过滤",
-                "域名拦截只读取 TLS SNI，不解密流量。解密过滤只对命中 URL 规则且支持 HTTP/1.1 的连接生效，其他连接自动保持直连。",
+                "域名拦截只读取 TLS SNI，不解密流量。解密过滤会终止 HTTPS 连接并按 Host / URL 规则检查请求，原生支持 HTTP/2 与 HTTP/1.1；证书固定等导致握手失败时自动回退为直连。",
                 options, selected, index -> {
                     if (index == -1 || index == selected) return;
                     if (index == 0) {
@@ -724,8 +724,8 @@ public class MainActivity extends Activity {
                         String extra = (status.ca.exists && status.ca.trusted) ? ""
                                 : "\n\n当前 CA 尚未被系统信任：启用后需要重启设备，在生效前会自动保持域名拦截。";
                         MaterialDialog.showConfirm(this, "启用解密过滤？",
-                                "NoAd 会使用本机 Root CA，仅对命中 URL 规则且支持 HTTP/1.1 的 HTTPS 连接终止 TLS 并按 URL 规则检查请求。"
-                                        + "其他 HTTPS 连接保持直连；若某个被解密域名拒绝证书，会自动回退为直连以避免影响应用联网。"
+                                "NoAd 会使用本机 Root CA，对所有可识别的 HTTPS 连接终止 TLS，并按 Host / URL 规则检查请求；原生支持 HTTP/2 与 HTTP/1.1。"
+                                        + "白名单、解密绕过、ECH、非 HTTP ALPN 和握手失败的域名保持直连；若某个域名拒绝证书，会自动回退为直连 10 分钟以避免影响应用联网。"
                                         + "仍可在“HTTPS 规则与解密绕过”中排除域名，或关闭解密过滤。" + extra,
                                 "启用", "取消", false, () -> requestConfig("https_mode", "mitm"));
                     }

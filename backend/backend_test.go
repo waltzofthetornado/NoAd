@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
@@ -98,23 +99,6 @@ example.com/*/promo/*
 	}
 	if globMatch("/ads?x", "/ads?x") != true {
 		t.Error("question mark must be literal in path patterns")
-	}
-	hostCases := []struct {
-		host string
-		want bool
-	}{
-		{"example.com", true},
-		{"cdn.example.com", true},
-		{"banner.example.net", true},
-		{"plain.example.org", true},
-		{"sub.plain.example.org", true},
-		{"example.org", false},
-		{"other.example", false},
-	}
-	for _, c := range hostCases {
-		if got := set.TouchesHost(c.host); got != c.want {
-			t.Errorf("TouchesHost(%q)=%v want %v", c.host, got, c.want)
-		}
 	}
 }
 
@@ -411,8 +395,17 @@ func TestClientHelloParsing(t *testing.T) {
 	if len(info.ALPN) != 2 || info.ALPN[0] != "h2" || info.ALPN[1] != "http/1.1" {
 		t.Fatalf("ALPN=%v", info.ALPN)
 	}
-	if !info.SupportsHTTP11() {
-		t.Fatal("expected http/1.1 ALPN")
+	if !info.SupportsHTTP() {
+		t.Fatal("expected HTTP/1.1 or HTTP/2 ALPN")
+	}
+	if !(clientHelloInfo{}).SupportsHTTP() {
+		t.Fatal("expected missing ALPN to be treated as HTTP/1.1")
+	}
+	if !(clientHelloInfo{ALPN: []string{"h2"}}).SupportsHTTP() {
+		t.Fatal("expected h2-only ALPN to be supported")
+	}
+	if (clientHelloInfo{ALPN: []string{"ftp"}}).SupportsHTTP() {
+		t.Fatal("unexpected support for non-HTTP ALPN")
 	}
 	if len(raw) == 0 {
 		t.Fatal("no raw ClientHello bytes")
@@ -576,26 +569,40 @@ func TestMITMSelectionAndAutoBypass(t *testing.T) {
 		return len(st.PeerCertificates) > 0 && bytes.Equal(st.PeerCertificates[0].Raw, upstreamCert)
 	}
 
-	// A host without a matching URL rule must be passed through untouched.
+	// Full MITM: a host outside URL rules is also decrypted.
 	conn, err := dial("unlisted.test.example", []string{"http/1.1"}, nil)
 	if err != nil {
 		t.Fatalf("unlisted host dial: %v", err)
 	}
-	if !sameCert(conn) {
-		conn.Close()
-		t.Fatal("host outside URL rules was decrypted")
+	if sameCert(conn) {
+		_ = conn.Close()
+		t.Fatal("host outside URL rules was passed through instead of decrypted")
 	}
 	_ = conn.Close()
 
-	// HTTP/2-only clients cannot be handled by the HTTP/1.1 interception
-	// server, so they must be passed through even when the host has URL rules.
+	// HTTP/2-only clients must be decrypted and negotiate h2.
 	conn, err = dial("normal.test.example", []string{"h2"}, nil)
 	if err != nil {
 		t.Fatalf("h2-only dial: %v", err)
 	}
-	if !sameCert(conn) {
-		conn.Close()
-		t.Fatal("HTTP/2-only client was intercepted")
+	if sameCert(conn) {
+		_ = conn.Close()
+		t.Fatal("HTTP/2-only client was passed through instead of decrypted")
+	}
+	if proto := conn.ConnectionState().NegotiatedProtocol; proto != "h2" {
+		_ = conn.Close()
+		t.Fatalf("negotiated ALPN=%q want h2", proto)
+	}
+	_ = conn.Close()
+
+	// Clients without ALPN fall back to HTTP/1.1 and are still decrypted.
+	conn, err = dial("normal.test.example", nil, nil)
+	if err != nil {
+		t.Fatalf("no-ALPN dial: %v", err)
+	}
+	if sameCert(conn) {
+		_ = conn.Close()
+		t.Fatal("no-ALPN client was passed through instead of decrypted")
 	}
 	_ = conn.Close()
 
@@ -643,6 +650,76 @@ func TestMITMSelectionAndAutoBypass(t *testing.T) {
 		t.Fatal("automatic bypass did not pass through the real certificate")
 	}
 	_ = conn.Close()
+}
+
+func TestHTTPSMITMHTTP2(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := ensureCA(dir); err != nil {
+		t.Fatal(err)
+	}
+	ca, err := loadCertAuthority(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := ParseURLRulesData([]byte("normal.test.example/ads/*\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng, stats, upstream, plainUpstream := newEngineTest(t, "mitm", NewHostSet(nil, nil), &URLRuleSet{Rules: rules}, ca)
+	defer upstream.Close()
+	defer plainUpstream.Close()
+	defer eng.Close()
+	pool := loadTestCA(t, dir)
+
+	newClient := func(host string) (*http.Client, *http.Transport) {
+		tr := &http.Transport{
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "tcp", "127.0.0.1:19443")
+			},
+			TLSClientConfig: &tls.Config{
+				ServerName: host,
+				RootCAs:    pool,
+				NextProtos: []string{"h2"},
+			},
+			ForceAttemptHTTP2: true,
+		}
+		return &http.Client{Transport: tr, Timeout: 15 * time.Second}, tr
+	}
+	doGet := func(host, path string) (int, string, string) {
+		client, tr := newClient(host)
+		defer tr.CloseIdleConnections()
+		resp, err := client.Get("https://" + host + path)
+		if err != nil {
+			t.Fatalf("%s%s: %v", host, path, err)
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, resp.Proto, string(body)
+	}
+
+	for _, host := range []string{"normal.test.example", "unlisted.test.example"} {
+		status, proto, body := doGet(host, "/ok")
+		if status != http.StatusOK {
+			t.Fatalf("%s HTTP/2 status=%d", host, status)
+		}
+		if proto != "HTTP/2.0" {
+			t.Fatalf("%s proto=%q want HTTP/2.0", host, proto)
+		}
+		want := "upstream-ok:/ok:" + host
+		if body != want {
+			t.Fatalf("%s body=%q want %q", host, body, want)
+		}
+	}
+
+	status, proto, body := doGet("normal.test.example", "/ads/banner.js")
+	if status != http.StatusForbidden || proto != "HTTP/2.0" || !strings.Contains(body, "Blocked by NoAd") {
+		t.Fatalf("HTTP/2 URL block: status=%d proto=%q body=%q", status, proto, body)
+	}
+
+	snap := stats.Snapshot()
+	if snap.Today.HTTPSInspected < 2 || snap.Today.HTTPSBlocked < 1 {
+		t.Fatalf("bad HTTP/2 HTTPS stats: %+v", snap.Today)
+	}
 }
 
 func TestHTTPSSNIPassthroughAndPlainHTTP(t *testing.T) {

@@ -87,7 +87,7 @@ public class RulesActivity extends Activity {
         TextView note = Ui.text(this, hostsMode
                         ? "修改后会立即重建 Hosts 并热重载过滤服务。白名单优先于所有拦截；每个输入框每行一条规则，以 # 开头的内容会被忽略。"
                         : httpsMode
-                        ? "HTTPS 规则仅在“解密过滤”模式下生效，并且只处理命中 URL 规则且客户端提供 HTTP/1.1 的连接。每行一条规则，以 # 开头的内容会被忽略。"
+                        ? "HTTPS 规则仅在“解密过滤”模式下生效，并适用于所有被解密的 HTTPS 连接（原生支持 HTTP/2 与 HTTP/1.1）。每行一条规则，以 # 开头的内容会被忽略。"
                         : "修改后会立即重建 Hosts 并热重载过滤服务。白名单优先于所有拦截；每个输入框每行一条规则，以 # 开头的内容会被忽略。",
                 13f, R.color.secondary, Ui.regular(this));
         note.setLineSpacing(Ui.dp(this, 2f), 1f);

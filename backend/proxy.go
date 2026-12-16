@@ -144,6 +144,7 @@ func startProxyEngineAt(mode string, cfg Config, hosts *HostSet, rules *URLRuleS
 	e.mitmServer = &http.Server{
 		Handler:           http.HandlerFunc(e.handleMITMHTTP),
 		ConnContext:       metaContext,
+		TLSConfig:         &tls.Config{NextProtos: []string{"h2", "http/1.1"}},
 		ReadHeaderTimeout: 15 * time.Second,
 		IdleTimeout:       90 * time.Second,
 		MaxHeaderBytes:    1 << 20,
@@ -309,9 +310,22 @@ type metaKeyType struct{}
 
 var metaKey = metaKeyType{}
 
+type connMetaSource interface {
+	sourceMeta() *connMeta
+}
+
 func metaContext(ctx context.Context, c net.Conn) context.Context {
-	if mc, ok := c.(*metaConn); ok && mc.meta != nil {
-		return context.WithValue(ctx, metaKey, mc.meta)
+	switch mc := c.(type) {
+	case *metaConn:
+		if mc.meta != nil {
+			return context.WithValue(ctx, metaKey, mc.meta)
+		}
+	case *tls.Conn:
+		if src, ok := mc.NetConn().(connMetaSource); ok {
+			if meta := src.sourceMeta(); meta != nil {
+				return context.WithValue(ctx, metaKey, meta)
+			}
+		}
 	}
 	return ctx
 }
@@ -423,7 +437,9 @@ func (e *ProxyEngine) handleMITMHTTP(w http.ResponseWriter, r *http.Request) {
 		if e.stats != nil {
 			e.stats.HTTPSBlockedOnly()
 		}
-		w.Header().Set("Connection", "close")
+		if r.ProtoMajor < 2 {
+			w.Header().Set("Connection", "close")
+		}
 		http.Error(w, "Blocked by NoAd", http.StatusForbidden)
 		return
 	}

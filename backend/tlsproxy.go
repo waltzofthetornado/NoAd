@@ -26,9 +26,13 @@ type clientHelloInfo struct {
 	ALPN   []string
 }
 
-func (i clientHelloInfo) SupportsHTTP11() bool {
+func (i clientHelloInfo) SupportsHTTP() bool {
+	if len(i.ALPN) == 0 {
+		// Clients without ALPN fall back to HTTP/1.1.
+		return true
+	}
 	for _, p := range i.ALPN {
-		if p == "http/1.1" {
+		if p == "h2" || p == "http/1.1" {
 			return true
 		}
 	}
@@ -283,8 +287,9 @@ func getOriginalDst(c net.Conn) (net.IP, int) {
 
 type replayConn struct {
 	net.Conn
-	mu  sync.Mutex
-	buf []byte
+	mu   sync.Mutex
+	buf  []byte
+	meta *connMeta
 }
 
 func (r *replayConn) Read(p []byte) (int, error) {
@@ -297,6 +302,12 @@ func (r *replayConn) Read(p []byte) (int, error) {
 	}
 	r.mu.Unlock()
 	return r.Conn.Read(p)
+}
+
+// sourceMeta lets net/http's ConnContext recover the connection metadata from
+// the *tls.Conn after the ClientHello has been replayed.
+func (r *replayConn) sourceMeta() *connMeta {
+	return r.meta
 }
 
 func (e *ProxyEngine) handleTLSConn(client net.Conn) {
@@ -337,7 +348,7 @@ func (e *ProxyEngine) handleTLSConn(client net.Conn) {
 	}
 
 	// Deep inspection: terminate TLS with a per-host certificate and hand the
-	// decrypted HTTP/1.1 stream to the HTTP filter server.
+	// decrypted HTTP stream to the HTTP filter server.
 	leaf, err := e.ca.Leaf(host)
 	if err != nil {
 		if e.stats != nil {
@@ -346,10 +357,10 @@ func (e *ProxyEngine) handleTLSConn(client net.Conn) {
 		_ = client.Close()
 		return
 	}
-	replay := &replayConn{Conn: client, buf: raw}
+	replay := &replayConn{Conn: client, buf: raw, meta: meta}
 	tlsConn := tls.Server(replay, &tls.Config{
 		Certificates: []tls.Certificate{*leaf},
-		NextProtos:   []string{"http/1.1"},
+		NextProtos:   []string{"h2", "http/1.1"},
 		MinVersion:   tls.VersionTLS12,
 	})
 	hsCtx, cancel := context.WithTimeout(e.ctx, 20*time.Second)
@@ -369,31 +380,26 @@ func (e *ProxyEngine) handleTLSConn(client net.Conn) {
 		e.stats.HTTPSConnection(false, true)
 	}
 	meta.sni = host
-	mt := &metaConn{Conn: tlsConn, meta: meta}
-	if !e.mitmQueue.Push(mt) {
+	if !e.mitmQueue.Push(tlsConn) {
 		_ = tlsConn.Close()
 	}
 }
 
 // shouldMITM decides whether a TLS connection should be terminated locally.
-// Decryption is deliberately limited to hosts covered by HTTPS URL rules and
-// to clients offering HTTP/1.1; everything else is passed through untouched.
-// This prevents certificate pinning or HTTP/2-only applications from losing
-// connectivity merely because decryption is enabled globally.
+// HTTP clients are decrypted regardless of URL rules; HTTP/2-only clients are
+// supported. ECH, allowlisted, bypassed, and temporarily bypassed hosts are
+// passed through untouched.
 func (e *ProxyEngine) shouldMITM(host string, hello clientHelloInfo) bool {
 	if e.mode != "mitm" || e.ca == nil || host == "" || !isValidDomain(host) || hello.HasECH {
 		return false
 	}
-	if !hello.SupportsHTTP11() {
+	if !hello.SupportsHTTP() {
 		return false
 	}
 	if e.hosts != nil && e.hosts.Allowed(host) {
 		return false
 	}
 	if e.bypass.ContainsSuffix(host) {
-		return false
-	}
-	if e.urlRules == nil || !e.urlRules.TouchesHost(host) {
 		return false
 	}
 	if e.mitmAutoBypassed(host) {
