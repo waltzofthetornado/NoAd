@@ -92,7 +92,7 @@ case "$1" in
     ;;
   logs-get)
     [ "$#" -eq 2 ] || fail "usage: logs-get FILE"
-    exec "$BIN" logs tail --file "$2" --lines 300
+    exec "$BIN" logs tail --file "$2" --lines 2000
     ;;
   ca-info)
     exec "$BIN" ca info

@@ -19,3 +19,13 @@ weixin.qq.com
 alipay.com
 alipayobjects.com
 tenpay.com
+# 哔哩哔哩客户端（含 PiliPlus）常使用证书固定 / 自建信任库；
+# 这些域名不做 TLS 解密，避免开启“解密过滤”后无法联网。
+bilibili.com
+bilibili.tv
+bilibili.cn
+biliapi.com
+biliapi.net
+bilivideo.com
+bilivideo.cn
+hdslb.com

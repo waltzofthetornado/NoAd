@@ -62,6 +62,19 @@ copy_if_missing "$MODDIR/config/https-bypass.txt" "$DATA/https-bypass.txt"
 copy_if_missing "$MODDIR/config/cleanup-skip.txt" "$DATA/cleanup-skip.txt"
 copy_if_missing "$MODDIR/config/hosts.clean" "$DATA/hosts.clean"
 
+# One-time upgrade for existing installs: ensure the certificate-pinned Bilibili
+# / PiliPlus clients can bypass MITM. The marker preserves any later user edits.
+BYPASS_COMPAT_MARKER="$DATA/state/https-bypass-compat-v1"
+if [ -f "$DATA/https-bypass.txt" ] && [ ! -f "$BYPASS_COMPAT_MARKER" ]; then
+  if ! grep -qxF '# 哔哩哔哩客户端（含 PiliPlus）兼容项' "$DATA/https-bypass.txt" 2>/dev/null; then
+    printf '\n# 哔哩哔哩客户端（含 PiliPlus）兼容项\n' >> "$DATA/https-bypass.txt"
+  fi
+  for h in bilibili.com bilibili.tv bilibili.cn biliapi.com biliapi.net bilivideo.com bilivideo.cn hdslb.com; do
+    grep -qxF "$h" "$DATA/https-bypass.txt" 2>/dev/null || printf '%s\n' "$h" >> "$DATA/https-bypass.txt"
+  done
+  : > "$BYPASS_COMPAT_MARKER"
+fi
+
 MODVER="$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)"
 OLDVER="$(cat "$DATA/state/version" 2>/dev/null)"
 UPGRADED=0

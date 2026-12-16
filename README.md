@@ -8,7 +8,7 @@
 
 **NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS 域名/解密过滤**，可按应用排除 DNS/HTTPS 透明过滤，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入时和开机后，模块会自动安装/更新名为 **NoAd** 的 Material 3 风格设置应用，无需手动安装；重启后它也会作为系统应用出现。
 
-> 版本 1.0.12 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.0.13 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -24,12 +24,12 @@
 | 排除应用 | 在 App 的“维护 → 排除应用”中选择要放行的应用；后台将包名解析为 UID，并在 DNS/HTTPS 透明过滤链中提前放行。已开启排除的应用会按名称排在列表顶部。Hosts 仍为系统级规则，无法按应用排除。 |
 | HTTPS 过滤 | 三种模式：`关闭` / `域名拦截`（只读 SNI，不解密）/ `解密过滤`（对本机可识别的 HTTPS 连接用本机 CA 终止 TLS，原生支持 HTTP/2 与 HTTP/1.1；白名单、解密绕过、ECH、非 HTTP ALPN 与自动回退的连接保持直连）。 |
 | HTTPS URL 规则 | 解密模式下按“域名/路径通配符”拦截，例如 `youtube.com/pagead/*`、`example.com/ads/*`。 |
-| 解密绕过 | 使用证书固定（pinning）的域名、支付、账号服务可直接透明转发，不做 TLS 解密；仍会经过 SNI 域名拦截。 |
+| 解密绕过 | 使用证书固定（pinning）的域名、支付、账号服务可直接透明转发，不做 TLS 解密；仍会经过 SNI 域名拦截。预置项还包含哔哩哔哩 / PiliPlus 客户端相关域名。 |
 | 广告缓存清理 | 每 24 小时扫描 `/data/user`、`/data/user_de`、`/data/media/*/Android/data` 中的 App `cache` 目录，只删除名称符合广告 SDK 特征的子目录/文件，不碰应用数据、数据库与普通缓存。 |
 | 定时可靠性 | 上次清理时间写入 `state/cleanup.json`；即使频繁重启，也不会出现“每次开机都清一次”，离线或错过后会在下一次守护进程检查时补做。 |
 | 故障安全 | 应用重定向前后用带 fwmark 的 DNS 请求自检；重定向后再用保留测试域名 `noad-selftest.invalid` 验证本地 DNS 链路。自检失败（离线、路由策略不兼容、防火墙链被清除等）会主动撤掉重定向；守护进程每 30 秒重试，并每 60 秒做一次运行期巡检。后台守护进程使用单实例锁，重复启动的实例会直接退出，不会争抢 `5353`/`18443` 本地端口或清理当前实例已生效的重定向。 |
 | 设置 App | Material 3 风格：顶部应用栏、状态卡、分组卡片、Material 开关与对话框、底部操作表；Hosts / HTTPS / 缓存清理的规则与维护操作直接放在对应防护卡片内。支持浅色/深色模式、三个 HTTPS 模式、Hosts 与 HTTPS 分屏规则编辑、规则集订阅、排除应用、统计、CA 导出与运行日志。App 仅申请版本更新所需的 `INTERNET` 权限和读取已安装应用列表所需的 `QUERY_ALL_PACKAGES` 权限；所有系统操作通过 `su` 调用固定控制脚本。 |
-| 运行日志 | 维护页提供“运行日志”，可查看后台守护进程、Hosts 规则、挂载、应用安装、清理、初始化与 App 操作日志（最近 300 行），支持刷新与复制。App 自己的检查更新、下载、配置修改等操作也会写入应用日志。 |
+| 运行日志 | 维护页提供“运行日志”，可查看后台守护进程、Hosts 规则、挂载、应用安装、清理、初始化与 App 操作日志（最多 2000 行），支持关键字搜索、清除、刷新与复制；复制的是当前筛选后的内容。App 自己的检查更新、下载、配置修改等操作也会写入应用日志。 |
 | App 内更新 | 在 App 的“关于”中检查 GitHub Releases 最新版本：优先读取发布资产 `update.json`（不调用会限流的 GitHub API），缺失时回退到 `/releases/latest` 重定向；发现新版本时显示当前版本、最新版本、更新包和可滚动的更新说明。点击“下载更新包”校验 SHA-256 后保存到 `/sdcard/Download/NoAd/NoAd-<tag>.zip`；**不会自动安装**，请在 Magisk / KernelSU 中手动刷入并重启。 |
 | 自动安装设置 | 安装脚本与开机服务调用 `scripts/install-apk.sh`，通过 Android 包管理器 `pm install -r` 自动安装/更新内置 APK；已安装版本的 `versionCode` 不低于模块版本时跳过。日志写入 `/data/adb/noad/log/apk-install.log`，失败时由开机服务重试。 |
 
@@ -37,7 +37,7 @@
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.0.12.zip`（本仓库 Releases，或自行执行构建脚本生成）。
+1. 下载发布包 `NoAd-v1.0.13.zip`（本仓库 Releases，或自行执行构建脚本生成）。
 2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
 3. 安装完成后 **重启设备**。刷入脚本会尝试通过 `pm install -r` 立即安装/更新内置 NoAd 设置应用；若刷入环境无法使用 `pm`，开机的 `service.sh` 会自动重试，日志在 `/data/adb/noad/log/apk-install.log`。
 4. 桌面会出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
@@ -153,7 +153,7 @@
   - 总开关关闭后，系统 hosts 切回干净版本，iptables 重定向全部撤销，定时清理暂停；配置会保留。
 - **维护**：
   - `排除应用`：选择不经过 NoAd DNS/HTTPS 透明过滤的应用（Hosts 仍生效）；已开启排除的应用按名称排在顶部，未开启的应用按名称排在下方；支持按应用名称或包名搜索。
-  - `运行日志`：查看最近 300 行日志，包含后台守护进程、Hosts 规则更新、挂载、应用安装、缓存清理、初始化与应用操作日志；点击右上角“刷新”重新读取，卡片右上角“复制”可复制当前页。App 自己的日志位于应用私有目录 `files/logs/app.log`。
+  - `运行日志`：查看最多 2000 行日志，包含后台守护进程、Hosts 规则更新、挂载、应用安装、缓存清理、初始化与应用操作日志；搜索框会实时筛选当前日志并显示匹配行数，点击“清除”可恢复完整内容；点击右上角“刷新”重新读取，卡片右上角“复制”可复制当前筛选结果。App 自己的日志位于应用私有目录 `files/logs/app.log`。
 - **今日统计**：DNS 拦截、HTTPS 拦截（含 SNI 和 URL 拦截）、HTTP 拦截（仅大于 0 时显示）、解密检查连接数、累计清理字节数。
 - 从 Hosts 规则页或 HTTPS 规则页返回后会自动刷新状态。
 - **关于**：显示模块版本；`检查更新` 优先读取发布资产 `update.json`（无该资产时回退到 `/releases/latest` 重定向，不调用 GitHub API）。发现新版本后显示当前版本、最新版本、更新包和可滚动的更新说明；点击“下载更新包”只会保存更新包到 `Download/NoAd`，不会自动安装。
@@ -268,7 +268,7 @@ cat /data/adb/noad/state/runtime.json
 
 这是本模块中风险最高的功能，默认关闭（默认 `sni`）。现在解密会针对所有可识别的 HTTPS 连接生效（白名单、解密绕过、ECH、非 HTTP ALPN 与自动回退除外），并同时支持 HTTP/2 与 HTTP/1.1；开启前仍请理解：
 
-1. **证书固定（Certificate Pinning）**：部分银行、支付、社交、Google/Apple 服务会在应用内校验服务器证书链，不信任任何用户/系统安装的第三方 CA。首次握手被客户端拒绝后，该域名会自动透明转发 10 分钟，让应用的下一次重试恢复。`https-bypass.txt` 预置了一组高风险的账号/支付/通讯域名，仍建议按需添加固定证书的域名。
+1. **证书固定（Certificate Pinning）**：部分银行、支付、社交、Google/Apple 服务会在应用内校验服务器证书链，不信任任何用户/系统安装的第三方 CA。首次握手被客户端拒绝后，该域名会自动透明转发 10 分钟，让应用的下一次重试恢复。`https-bypass.txt` 预置了一组高风险的账号/支付/通讯域名，以及哔哩哔哩客户端相关域名；仍建议按需添加固定证书的域名。
 2. **HTTP/2 支持**：解密模式向下游同时协商 HTTP/2 与 HTTP/1.1，并使用 Go 标准库的 HTTP/2 服务端与上游传输，不再只支持 HTTP/1.1。无 ALPN 的客户端按 HTTP/1.1 处理。
 3. **QUIC/HTTP3**：HTTPS 过滤开启期间会拒绝 UDP 443，让浏览器和应用回退到 TCP。这是为了让 TLS 检查真正生效，但可能使某些强依赖 QUIC 的服务延迟增加。
 4. **ECH**：ClientHello 带 Encrypted ClientHello 扩展时会直接透明转发，不做解密。
@@ -279,7 +279,7 @@ cat /data/adb/noad/state/runtime.json
 
 如果开启后仍遇到应用无法联网：先在 App 中切回“域名拦截”，或把对应域名加入“解密绕过”；确认不需要解密后再关闭开关。也可以查看 `/data/adb/noad/log/daemon.log` 中的“HTTPS 解密握手失败，暂时绕过该域名”记录来判断是哪个域名触发了回退。
 
-第三方哔哩哔哩客户端（如 PiliPlus）：排除应用会按 UID 绕过 DNS/HTTPS 透明过滤；v1.0.10 起解密握手失败会自动回退为直连，v1.0.11 补充了从应用数据目录属主解析 UID 的后备路径，并在未能解析 UID 时在 App 中提示，v1.0.12 起解密模式原生支持 HTTP/2 并对可识别的 HTTPS 连接全量生效。若排除后仍无法联网，请查看 App 的运行日志，并确认自定义 Hosts 规则是否拦截了该应用需要的 API/CDN 域名。
+第三方哔哩哔哩客户端（如 PiliPlus）：排除应用会按 UID 绕过 DNS/HTTPS 透明过滤；v1.0.10 起解密握手失败会自动回退为直连，v1.0.11 补充了从应用数据目录属主解析 UID 的后备路径，并在未能解析 UID 时在 App 中提示，v1.0.12 起解密模式原生支持 HTTP/2 并对可识别的 HTTPS 连接全量生效。v1.0.13 起默认绕过 `bilibili.com`、`biliapi.com`、`biliapi.net`、`bilivideo.com`、`bilivideo.cn`、`hdslb.com`、`bilibili.tv`、`bilibili.cn`，并在升级时向已有 `https-bypass.txt` 一次性追加缺失项（之后仍可在“规则管理”中删除）。若排除或绕过后仍无法联网，请查看 App 的运行日志，并确认自定义 Hosts 规则是否拦截了该应用需要的 API/CDN 域名。
 
 ---
 
@@ -310,7 +310,7 @@ cd backend && go test ./...
 cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .
 
 # 生成 App 更新清单（发布时上传为 update.json）
-tools/make_update_manifest.py --tag v1.0.12 --notes release-notes-v1.0.12.md --dist dist
+tools/make_update_manifest.py --tag v1.0.13 --notes release-notes-v1.0.13.md --dist dist
 
 # 离线重算内置 hosts 基础表（使用 assets/ 中的快照）
 tools/rebuild_base_hosts.sh
@@ -321,7 +321,7 @@ tools/rebuild_base_hosts.sh
 - App 的版本检查优先读取发布资产 `update.json`，不会请求 `api.github.com`；发布新版本时需使用 `tools/make_update_manifest.py` 生成该文件并上传到对应 GitHub Release，同时上传 `SHA256SUMS-<tag>.txt` 供旧版本回退校验。
 - 构建脚本面向 Linux/macOS 主机。如果 Android build-tools 只有 x86_64 二进制而主机是 ARM64，可用 `qemu-x86_64-static` 包装 `aapt2` 和 `zipalign`，并通过环境变量传给 `build_apk.sh`；普通 x86_64 主机可直接使用 SDK 的 build-tools。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建；Material 3 风格由项目内自绘组件实现（顶部应用栏、Material 开关、对话框、底部操作表、卡片与行动区），不引入 Material Components 库。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `112` / `1.0.12`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.12`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `113` / `1.0.13`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.13`。
 
 ### 目录结构
 
@@ -376,11 +376,13 @@ tools/rebuild_base_hosts.sh
 - 本机 CA 被系统信任时，所有应用都会信任它；启用模块即表示你接受这一安全权衡。
 - App 内版本更新优先访问发布资产 `update.json`（旧版本没有该资产时回退到 `/releases/latest` 重定向），不调用 GitHub API；仍需要仓库公开且设备能访问 GitHub Releases。网络不可用时仍可手动下载 ZIP 刷入。更新包只保存到 `Download/NoAd`；App 不会自动安装，需由用户在 KernelSU/Magisk 中手动刷入并重启。
 - 规则集订阅的实际下载由 root 后端执行；同一规则集的多个镜像按配置顺序尝试，失败时保留该规则集已有缓存。旧版聚合缓存首次迁移需要联网刷新剩余启用的规则集（最多 60 秒）；如果网络不可用，首次删除/停用会同时移除无法归属的旧远程规则，之后需手动更新恢复其余规则集。
+- 酷安等应用内信息流推广内容由应用自己的正文 API 返回，不是独立的广告域名请求；基于 Hosts / URL 的过滤无法在不破坏正文的情况下去除，需要在 HTTPS 解密后增加应用级 JSON 响应改写。当前版本只记录该限制，未内置信息流广告改写。
 
 ---
 
 ## 更新日志
 
+- **v1.0.13**（2026-12-16）：运行日志页新增搜索框（实时筛选、匹配行数、清除）并将单页/后端读取上限从 300 行提升到 2000 行；解密绕过默认加入哔哩哔哩 / PiliPlus 相关域名，升级时对已有配置一次性补齐缺失项，修复开启“解密过滤”后哔哩哔哩 / PiliPlus 仍无法联网的问题；文档补充酷安应用内信息流广告需响应体改写的限制。 
 - **v1.0.12**（2026-12-16）：HTTPS 解密重写为全量 MITM，原生支持 HTTP/2 与 HTTP/1.1：下游 ALPN 同时协商 `h2` 与 `http/1.1`，上游传输启用 HTTP/2，无 ALPN 的客户端按 HTTP/1.1 处理；不再限制“命中 URL 规则 + HTTP/1.1”。白名单、解密绕过、ECH、排除应用、VPN/加速器兼容与证书拒绝后的 10 分钟自动直连回退保持不变；补充全量 MITM 选择、HTTP/2 解密与 ALPN 解析测试。
 - **v1.0.11**（2026-12-16）：App 重构为 Material 3 风格：固定顶部应用栏、保护状态卡、Material 3 开关/对话框/底部操作表、分组保护卡片与内嵌操作；把 Hosts 更新、规则集订阅、规则管理、缓存立即清理、CA 导出与状态移入对应防护选项，并将维护区收敛为排除应用与运行日志。排除应用列表改为已开启排除的应用按名称排在未开启应用上方；排除应用保存/切换后立即重新排序。排除 UID 解析新增应用数据目录属主后备，未解析到 UID 时显示提示；整合 v1.0.10 的 HTTPS 解密范围限制，修复第三方哔哩哔哩客户端（如 PiliPlus）在解密过滤下可能无法联网的问题。
 - **v1.0.10**（2026-12-16）：修复启用“解密过滤”后大量应用无法联网的问题：TLS 解密现在只对命中 HTTPS URL 规则且提供 HTTP/1.1 ALPN 的连接生效，其他 HTTPS 连接自动直连；解密握手被客户端拒绝（证书固定、自定义信任、CA 未生效等）时，对应域名自动透明转发 10 分钟，让应用重试恢复。App 的 HTTPS 模式说明同步更新。

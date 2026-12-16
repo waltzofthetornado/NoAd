@@ -6,9 +6,14 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.inputmethod.EditorInfo;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -19,9 +24,11 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.util.Locale;
+
 /** Read-only viewer for daemon, hosts, mount, install and application logs. */
 public class LogsActivity extends Activity {
-    private static final int DISPLAY_LINES = 300;
+    private static final int DISPLAY_LINES = 2000;
 
     private static final class Tab {
         final String label;
@@ -53,6 +60,11 @@ public class LogsActivity extends Activity {
     private TextView copyButton;
     private TextView logView;
     private ScrollView logScroll;
+    private EditText searchInput;
+    private TextView searchCount;
+    private TextView clearSearch;
+    private String rawLog = "";
+    private String emptyLogText = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -74,7 +86,7 @@ public class LogsActivity extends Activity {
         outer.addView(topBar);
 
         TextView note = Ui.text(this,
-                "显示最近 " + DISPLAY_LINES + " 行。日志可能包含域名与应用包名，复制或分享前请检查。",
+                "最多显示最近 " + DISPLAY_LINES + " 行，可在下方搜索。日志可能包含域名与应用包名，复制或分享前请检查。",
                 12f, R.color.secondary, Ui.regular(this));
         note.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20), Ui.dp(this, 2));
         outer.addView(note, new LinearLayout.LayoutParams(
@@ -106,6 +118,64 @@ public class LogsActivity extends Activity {
         }
         outer.addView(tabsScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout searchBox = new LinearLayout(this);
+        searchBox.setOrientation(LinearLayout.HORIZONTAL);
+        searchBox.setGravity(Gravity.CENTER_VERTICAL);
+        searchBox.setBackground(Ui.rounded(this, Ui.color(this, R.color.fill), 10));
+        searchBox.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 8), 0);
+
+        searchInput = new EditText(this);
+        searchInput.setHint("搜索当前日志");
+        searchInput.setSingleLine(true);
+        searchInput.setTextSize(14f);
+        searchInput.setTextColor(Ui.color(this, R.color.label));
+        searchInput.setHintTextColor(Ui.color(this, R.color.tertiary));
+        searchInput.setBackground(null);
+        searchInput.setPadding(0, 0, 0, 0);
+        searchInput.setGravity(Gravity.CENTER_VERTICAL);
+        searchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        searchInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        searchInput.setTypeface(Ui.regular(this));
+        searchInput.setContentDescription("搜索日志");
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                applySearch();
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+        searchBox.addView(searchInput, new LinearLayout.LayoutParams(0,
+                Ui.dp(this, 42), 1f));
+
+        searchCount = Ui.text(this, "", 12f, R.color.secondary, Ui.regular(this));
+        searchCount.setGravity(Gravity.CENTER_VERTICAL);
+        searchCount.setVisibility(View.GONE);
+        searchBox.addView(searchCount);
+
+        clearSearch = Ui.text(this, "清除", 12.5f, R.color.blue, Ui.semibold(this));
+        clearSearch.setGravity(Gravity.CENTER_VERTICAL);
+        clearSearch.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 8));
+        clearSearch.setClickable(true);
+        clearSearch.setFocusable(true);
+        clearSearch.setForeground(Ui.ripple(this, Ui.color(this, R.color.pressed)));
+        clearSearch.setVisibility(View.GONE);
+        clearSearch.setOnClickListener(v -> searchInput.setText(""));
+        searchBox.addView(clearSearch);
+
+        LinearLayout.LayoutParams searchLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        searchLp.leftMargin = Ui.dp(this, 16);
+        searchLp.rightMargin = Ui.dp(this, 16);
+        searchLp.topMargin = Ui.dp(this, 4);
+        outer.addView(searchBox, searchLp);
 
         LinearLayout card = Ui.card(this);
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
@@ -154,6 +224,8 @@ public class LogsActivity extends Activity {
         card.addView(logScroll);
 
         setContentView(outer);
+        outer.setFocusableInTouchMode(true);
+        outer.requestFocus();
     }
 
     private void selectTab(int index, boolean reload) {
@@ -204,17 +276,58 @@ public class LogsActivity extends Activity {
     }
 
     private void showContent(String content, String emptyText) {
-        String text = content == null ? "" : content.trim();
-        if (text.isEmpty()) {
-            logView.setText(emptyText);
+        rawLog = content == null ? "" : content.trim();
+        emptyLogText = emptyText == null ? "" : emptyText;
+        applySearch();
+    }
+
+    private void applySearch() {
+        if (logView == null || searchInput == null) return;
+        String query = searchInput.getText().toString().trim();
+        String lower = query.toLowerCase(Locale.ROOT);
+        boolean searching = !lower.isEmpty();
+        searchCount.setVisibility(searching ? View.VISIBLE : View.GONE);
+        clearSearch.setVisibility(searching ? View.VISIBLE : View.GONE);
+        if (rawLog.isEmpty()) {
+            logView.setText(emptyLogText);
             copyButton.setEnabled(false);
             copyButton.setAlpha(0.35f);
+            searchCount.setText(searching ? "匹配 0 行" : "");
+            logScroll.post(() -> logScroll.scrollTo(0, 0));
             return;
         }
-        logView.setText(text);
+        String display;
+        if (!searching) {
+            display = rawLog;
+            searchCount.setText("");
+        } else {
+            String[] lines = rawLog.split("\n", -1);
+            StringBuilder matched = new StringBuilder();
+            int count = 0;
+            for (String line : lines) {
+                if (line.toLowerCase(Locale.ROOT).contains(lower)) {
+                    if (count > 0) matched.append('\n');
+                    matched.append(line);
+                    count++;
+                }
+            }
+            searchCount.setText("匹配 " + count + " 行");
+            if (count == 0) {
+                logView.setText("没有匹配的日志行。");
+                copyButton.setEnabled(false);
+                copyButton.setAlpha(0.35f);
+                logScroll.post(() -> logScroll.scrollTo(0, 0));
+                return;
+            }
+            display = matched.toString();
+        }
+        logView.setText(display);
         copyButton.setEnabled(true);
         copyButton.setAlpha(1f);
-        logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+        logScroll.post(() -> {
+            if (searching) logScroll.scrollTo(0, 0);
+            else logScroll.fullScroll(View.FOCUS_DOWN);
+        });
     }
 
     private void copyCurrent() {
@@ -229,7 +342,7 @@ public class LogsActivity extends Activity {
             return;
         }
         manager.setPrimaryClip(ClipData.newPlainText("NoAd log", body));
-        Toast.makeText(this, "已复制当前日志", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "已复制当前显示的日志", Toast.LENGTH_SHORT).show();
         AppLog.i("logs", "已复制 " + TABS[activeTab].label + " 日志");
     }
 }
