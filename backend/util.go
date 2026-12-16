@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	Version          = "1.0.15"
+	Version          = "1.0.16"
 	DefaultDataDir   = "/data/adb/noad"
 	DefaultModuleDir = "/data/adb/modules/noad"
 

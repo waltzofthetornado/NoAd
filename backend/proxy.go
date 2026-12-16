@@ -35,6 +35,7 @@ type ProxyEngine struct {
 	stats    *Stats
 	ca       *CertAuthority
 	resolver *directResolver
+	ruleLog  *RuleMatchLogger
 	mitmMu   sync.Mutex
 	// mitmAutoBypass temporarily disables decryption for hosts whose client
 	// rejected the generated certificate (for example due to certificate
@@ -66,11 +67,11 @@ type ProxyEngine struct {
 	testInsecureUpstream bool
 }
 
-func startProxyEngine(mode string, cfg Config, hosts *HostSet, rules *URLRuleSet, bypass []string, stats *Stats, ca *CertAuthority) (*ProxyEngine, error) {
-	return startProxyEngineAt(mode, cfg, hosts, rules, bypass, stats, ca, defaultProxyPorts())
+func startProxyEngine(mode string, cfg Config, hosts *HostSet, rules *URLRuleSet, bypass []string, stats *Stats, ca *CertAuthority, ruleLog *RuleMatchLogger) (*ProxyEngine, error) {
+	return startProxyEngineAt(mode, cfg, hosts, rules, bypass, stats, ca, defaultProxyPorts(), ruleLog)
 }
 
-func startProxyEngineAt(mode string, cfg Config, hosts *HostSet, rules *URLRuleSet, bypass []string, stats *Stats, ca *CertAuthority, ports proxyPorts) (*ProxyEngine, error) {
+func startProxyEngineAt(mode string, cfg Config, hosts *HostSet, rules *URLRuleSet, bypass []string, stats *Stats, ca *CertAuthority, ports proxyPorts, ruleLog *RuleMatchLogger) (*ProxyEngine, error) {
 	if mode != "sni" && mode != "mitm" {
 		return nil, fmt.Errorf("invalid HTTPS mode %q", mode)
 	}
@@ -90,6 +91,7 @@ func startProxyEngineAt(mode string, cfg Config, hosts *HostSet, rules *URLRuleS
 		stats:          stats,
 		ca:             ca,
 		resolver:       newDirectResolver(upstreams),
+		ruleLog:        ruleLog,
 		ctx:            ctx,
 		cancel:         cancel,
 		ports:          ports,
@@ -465,33 +467,64 @@ func (e *ProxyEngine) filterRequest(m *connMeta, host string, r *http.Request, i
 	if m != nil {
 		sni = m.sni
 	}
-	if e.hosts != nil {
-		if e.hosts.Blocked(host) {
-			return true
+	pq := pathAndQuery(r)
+	hostMatch := e.hosts.Match(host)
+	sniMatch := HostMatch{}
+	if isHTTPS && sni != "" {
+		sniMatch = e.hosts.Match(sni)
+	}
+	logDecision := func(action, urlResult string) {
+		if e.ruleLog == nil {
+			return
 		}
-		if isHTTPS && sni != "" && e.hosts.Blocked(sni) {
-			return true
+		if isHTTPS {
+			if sni != "" && sni != host {
+				e.ruleLog.logf("HTTPS host=%q sni=%q 路径=%q host规则[%s] sni规则[%s] URL规则[%s] 动作=%s",
+					host, sni, pq, hostMatchText(hostMatch), hostMatchText(sniMatch), urlResult, action)
+				return
+			}
+			e.ruleLog.logf("HTTPS host=%q sni=%q 路径=%q host规则[%s] URL规则[%s] 动作=%s",
+				host, sni, pq, hostMatchText(hostMatch), urlResult, action)
+			return
 		}
+		e.ruleLog.logf("HTTP host=%q 路径=%q host规则[%s] URL规则[%s] 动作=%s",
+			host, pq, hostMatchText(hostMatch), urlResult, action)
+	}
+
+	if hostMatch.IsBlocked() {
+		logDecision("拦截", "未检查(Hosts拦截)")
+		return true
+	}
+	if isHTTPS && sni != "" && sni != host && sniMatch.IsBlocked() {
+		logDecision("拦截", "未检查(SNI拦截)")
+		return true
 	}
 	if isHTTPS {
-		if e.hosts != nil && (e.hosts.Allowed(host) || e.hosts.Allowed(sni)) {
+		if hostMatch.IsAllowed() || (sni != "" && sniMatch.IsAllowed()) {
+			logDecision("放行", "未检查(白名单优先)")
 			return false
 		}
 	} else {
-		if e.hosts != nil && e.hosts.Allowed(host) {
+		if hostMatch.IsAllowed() {
+			logDecision("放行", "未检查(白名单优先)")
 			return false
 		}
 	}
 	if e.urlRules == nil {
+		logDecision("放行", "未加载")
 		return false
 	}
-	pq := pathAndQuery(r)
-	if e.urlRules.Blocked(host, pq) {
+	if rule, ok := e.urlRules.Match(host, pq); ok {
+		logDecision("拦截", fmt.Sprintf("命中 URL规则 规则=%q", rule.String()))
 		return true
 	}
-	if isHTTPS && sni != "" && sni != host && e.urlRules.Blocked(sni, pq) {
-		return true
+	if isHTTPS && sni != "" && sni != host {
+		if rule, ok := e.urlRules.Match(sni, pq); ok {
+			logDecision("拦截", fmt.Sprintf("命中 URL规则 规则=%q（SNI）", rule.String()))
+			return true
+		}
 	}
+	logDecision("放行", "未命中 URL规则")
 	return false
 }
 

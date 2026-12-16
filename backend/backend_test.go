@@ -294,7 +294,7 @@ func TestDNSServerBlockAndForward(t *testing.T) {
 	cfg.DNSUpstreams = []string{upAddr.String()}
 	hs := NewHostSet([]string{"ads.example.test"}, nil)
 	stats := NewStats(t.TempDir())
-	srv, err := startDNSServerAt(cfg, hs, stats, port)
+	srv, err := startDNSServerAt(cfg, hs, stats, port, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +436,7 @@ func newEngineTest(t *testing.T, mode string, hs *HostSet, rules *URLRuleSet, ca
 	cfg := defaultConfig()
 	cfg.HTTPSMode = mode
 	stats := NewStats(t.TempDir())
-	eng, err := startProxyEngineAt(mode, cfg, hs, rules, []string{"allowed.test.example"}, stats, ca, proxyPorts{TLS4: 19443, TLS6: 19443, HTTP4: 19080, HTTP6: 19080})
+	eng, err := startProxyEngineAt(mode, cfg, hs, rules, []string{"allowed.test.example"}, stats, ca, proxyPorts{TLS4: 19443, TLS6: 19443, HTTP4: 19080, HTTP6: 19080}, nil)
 	if err != nil {
 		upstream.Close()
 		plainUpstream.Close()

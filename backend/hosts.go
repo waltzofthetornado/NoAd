@@ -16,25 +16,30 @@ import (
 type DomainSet map[string]struct{}
 
 func (s DomainSet) ContainsSuffix(host string) bool {
+	_, ok := s.MatchSuffix(host)
+	return ok
+}
+
+// MatchSuffix returns the matched rule from the set. The rule is the suffix
+// that was found, which can be shorter than the queried host.
+func (s DomainSet) MatchSuffix(host string) (string, bool) {
 	h := normalizeHost(host)
 	if h == "" || net.ParseIP(h) != nil {
-		return false
+		return "", false
 	}
+	return s.matchSuffixNormalized(h)
+}
+
+func (s DomainSet) matchSuffixNormalized(h string) (string, bool) {
 	for {
 		if _, ok := s[h]; ok {
-			return true
+			return h, true
 		}
 		i := strings.IndexByte(h, '.')
 		if i < 0 {
-			return false
+			return "", false
 		}
 		h = h[i+1:]
-		if !strings.Contains(h, ".") {
-			// A single-label suffix can never be present in a valid list, but
-			// checking it is cheap and keeps the logic unsurprising.
-			_, ok := s[h]
-			return ok
-		}
 	}
 }
 
@@ -349,6 +354,43 @@ type HostSet struct {
 	Allow DomainSet
 }
 
+// HostMatch describes all domain rules matching a host. Both AllowRule and
+// BlockRule can be set at the same time; in that case soft allow takes
+// precedence for blocking decisions.
+type HostMatch struct {
+	AllowRule string
+	BlockRule string
+}
+
+func (m HostMatch) IsAllowed() bool {
+	return m.AllowRule != ""
+}
+
+func (m HostMatch) IsBlocked() bool {
+	return m.BlockRule != "" && m.AllowRule == ""
+}
+
+// Match evaluates a host against both the allowlist and the block list without
+// applying allowlist precedence. Callers use IsAllowed/IsBlocked for the
+// effective decision.
+func (h *HostSet) Match(host string) HostMatch {
+	if h == nil {
+		return HostMatch{}
+	}
+	host = normalizeHost(host)
+	if host == "" || net.ParseIP(host) != nil {
+		return HostMatch{}
+	}
+	var m HostMatch
+	if rule, ok := h.Allow.matchSuffixNormalized(host); ok {
+		m.AllowRule = rule
+	}
+	if rule, ok := h.Block.matchSuffixNormalized(host); ok {
+		m.BlockRule = rule
+	}
+	return m
+}
+
 func NewHostSet(blockDomains, allowDomains []string) *HostSet {
 	return &HostSet{Block: makeDomainSet(blockDomains), Allow: makeDomainSet(allowDomains)}
 }
@@ -361,17 +403,7 @@ func (h *HostSet) Allowed(host string) bool {
 }
 
 func (h *HostSet) Blocked(host string) bool {
-	if h == nil {
-		return false
-	}
-	host = normalizeHost(host)
-	if host == "" {
-		return false
-	}
-	if h.Allow.ContainsSuffix(host) {
-		return false
-	}
-	return h.Block.ContainsSuffix(host)
+	return h.Match(host).IsBlocked()
 }
 
 func (h *HostSet) Count() int {
@@ -388,6 +420,10 @@ func (h *HostSet) Count() int {
 type URLRule struct {
 	Host    string
 	Pattern string
+}
+
+func (r URLRule) String() string {
+	return r.Host + r.Pattern
 }
 
 type URLRuleSet struct {
@@ -454,8 +490,15 @@ func ParseURLRulesData(data []byte) ([]URLRule, error) {
 }
 
 func (u *URLRuleSet) Blocked(host, pathQuery string) bool {
+	_, ok := u.Match(host, pathQuery)
+	return ok
+}
+
+// Match returns the first URL rule that matches the host and escaped
+// path-plus-query string.
+func (u *URLRuleSet) Match(host, pathQuery string) (URLRule, bool) {
 	if u == nil {
-		return false
+		return URLRule{}, false
 	}
 	host = normalizeHost(host)
 	for _, r := range u.Rules {
@@ -463,10 +506,10 @@ func (u *URLRuleSet) Blocked(host, pathQuery string) bool {
 			continue
 		}
 		if r.Pattern == "" || globMatch(r.Pattern, pathQuery) {
-			return true
+			return r, true
 		}
 	}
-	return false
+	return URLRule{}, false
 }
 
 func suffixMatch(host, suffix string) bool {

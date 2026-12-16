@@ -17,6 +17,7 @@ type DNSServer struct {
 	upstreams []string
 	hosts     *HostSet
 	stats     *Stats
+	ruleLog   *RuleMatchLogger
 
 	udp4 *net.UDPConn
 	udp6 *net.UDPConn
@@ -34,11 +35,11 @@ type DNSServer struct {
 	fatalErr error
 }
 
-func startDNSServer(cfg Config, hosts *HostSet, stats *Stats) (*DNSServer, error) {
-	return startDNSServerAt(cfg, hosts, stats, dnsLocalPort)
+func startDNSServer(cfg Config, hosts *HostSet, stats *Stats, ruleLog *RuleMatchLogger) (*DNSServer, error) {
+	return startDNSServerAt(cfg, hosts, stats, dnsLocalPort, ruleLog)
 }
 
-func startDNSServerAt(cfg Config, hosts *HostSet, stats *Stats, port int) (*DNSServer, error) {
+func startDNSServerAt(cfg Config, hosts *HostSet, stats *Stats, port int, ruleLog *RuleMatchLogger) (*DNSServer, error) {
 	upstreams, err := parseUpstreams(strings.Join(cfg.DNSUpstreams, " "))
 	if err != nil {
 		return nil, err
@@ -47,6 +48,7 @@ func startDNSServerAt(cfg Config, hosts *HostSet, stats *Stats, port int) (*DNSS
 		upstreams: upstreams,
 		hosts:     hosts,
 		stats:     stats,
+		ruleLog:   ruleLog,
 		port:      port,
 		conns:     make(map[net.Conn]struct{}),
 	}
@@ -237,14 +239,21 @@ func (s *DNSServer) handleQuery(query []byte) []byte {
 	if q.Name == "noad-selftest.invalid" && q.Type == 1 {
 		return syntheticDNSAnswerA(query, [4]byte{192, 0, 2, 1})
 	}
-	if s.hosts != nil && s.hosts.Blocked(q.Name) {
+	hostMatch := s.hosts.Match(q.Name)
+	if hostMatch.IsBlocked() {
 		if s.stats != nil {
 			s.stats.DNS(true)
+		}
+		if s.ruleLog != nil {
+			s.ruleLog.logf("DNS 查询=%q 类型=%d %s 动作=拦截(NXDOMAIN)", q.Name, q.Type, hostMatchText(hostMatch))
 		}
 		return syntheticDNSError(query, 3) // NXDOMAIN
 	}
 	if s.stats != nil {
 		s.stats.DNS(false)
+	}
+	if s.ruleLog != nil {
+		s.ruleLog.logf("DNS 查询=%q 类型=%d %s 动作=转发", q.Name, q.Type, hostMatchText(hostMatch))
 	}
 	ctx := context.Background()
 	reply, err := exchangeRawDNS(ctx, query, s.upstreams, dnsQueryTimeout)

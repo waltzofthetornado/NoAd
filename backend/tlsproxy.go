@@ -327,8 +327,12 @@ func (e *ProxyEngine) handleTLSConn(client net.Conn) {
 		return
 	}
 	host := normalizeHost(hello.SNI)
+	hostMatch := e.hosts.Match(host)
 
-	if host != "" && e.hosts != nil && e.hosts.Blocked(host) {
+	if hostMatch.IsBlocked() {
+		if e.ruleLog != nil {
+			e.ruleLog.logf("TLS sni=%q host规则[%s] 动作=拦截(TLS告警)", host, hostMatchText(hostMatch))
+		}
 		if e.stats != nil {
 			e.stats.HTTPSConnection(true, false)
 		}
@@ -337,7 +341,11 @@ func (e *ProxyEngine) handleTLSConn(client net.Conn) {
 		return
 	}
 
-	if !e.shouldMITM(host, hello) {
+	decision := e.decideMITM(host, hello)
+	if !decision.MITM {
+		if e.ruleLog != nil {
+			e.ruleLog.logf("%s", tlsDecisionLogText(host, hostMatch, decision))
+		}
 		if host != "" {
 			if e.stats != nil {
 				e.stats.HTTPSConnection(false, false)
@@ -345,6 +353,9 @@ func (e *ProxyEngine) handleTLSConn(client net.Conn) {
 		}
 		e.rawTunnel(client, raw, meta, host, 443)
 		return
+	}
+	if e.ruleLog != nil {
+		e.ruleLog.logf("%s", tlsDecisionLogText(host, hostMatch, decision))
 	}
 
 	// Deep inspection: terminate TLS with a per-host certificate and hand the
@@ -390,22 +401,61 @@ func (e *ProxyEngine) handleTLSConn(client net.Conn) {
 // supported. ECH, allowlisted, bypassed, and temporarily bypassed hosts are
 // passed through untouched.
 func (e *ProxyEngine) shouldMITM(host string, hello clientHelloInfo) bool {
-	if e.mode != "mitm" || e.ca == nil || host == "" || !isValidDomain(host) || hello.HasECH {
-		return false
+	return e.decideMITM(host, hello).MITM
+}
+
+type tlsMITMDecision struct {
+	MITM       bool
+	Reason     string
+	BypassRule string
+}
+
+func (e *ProxyEngine) decideMITM(host string, hello clientHelloInfo) tlsMITMDecision {
+	if e.mode != "mitm" {
+		return tlsMITMDecision{Reason: "模式非mitm"}
+	}
+	if e.ca == nil {
+		return tlsMITMDecision{Reason: "CA不可用"}
+	}
+	if host == "" {
+		return tlsMITMDecision{Reason: "无SNI"}
+	}
+	if !isValidDomain(host) {
+		return tlsMITMDecision{Reason: "无效域名"}
+	}
+	if hello.HasECH {
+		return tlsMITMDecision{Reason: "ECH"}
 	}
 	if !hello.SupportsHTTP() {
-		return false
+		return tlsMITMDecision{Reason: "不支持HTTP"}
 	}
 	if e.hosts != nil && e.hosts.Allowed(host) {
-		return false
+		return tlsMITMDecision{Reason: "白名单"}
 	}
-	if e.bypass.ContainsSuffix(host) {
-		return false
+	if rule, ok := e.bypass.MatchSuffix(host); ok {
+		return tlsMITMDecision{Reason: "HTTPS绕过", BypassRule: rule}
 	}
 	if e.mitmAutoBypassed(host) {
-		return false
+		return tlsMITMDecision{Reason: "自动绕过"}
 	}
-	return true
+	return tlsMITMDecision{MITM: true, Reason: "解密"}
+}
+
+func tlsDecisionLogText(host string, hostMatch HostMatch, decision tlsMITMDecision) string {
+	text := fmt.Sprintf("TLS sni=%q host规则[%s]", host, hostMatchText(hostMatch))
+	action := "直连"
+	switch decision.Reason {
+	case "HTTPS绕过":
+		text += fmt.Sprintf(" 命中 HTTPS绕过规则 规则=%q", decision.BypassRule)
+	case "自动绕过":
+		text += " 命中 自动绕过"
+	case "解密":
+		text += " 未命中 HTTPS绕过规则 未命中 自动绕过"
+		action = "解密"
+	default:
+		text += " 原因=" + decision.Reason
+	}
+	return text + " 动作=" + action
 }
 
 func sendTLSAlert(c net.Conn) {

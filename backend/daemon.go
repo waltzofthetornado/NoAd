@@ -112,6 +112,12 @@ func cmdDaemon(args []string) int {
 	defer removeDaemonPIDIfOwn(dd, os.Getpid())
 
 	stats := NewStats(dd)
+	ruleLog, err := newRuleMatchLogger(dd)
+	if err != nil {
+		log.Printf("初始化规则命中日志失败: %v", err)
+	} else {
+		defer ruleLog.Close()
+	}
 	fw := NewFirewall()
 	vpnDet := newVPNDetector()
 	appDet := newAppExcludeDetector()
@@ -272,7 +278,7 @@ func cmdDaemon(args []string) int {
 
 		dnsStarted := false
 		if cfg.DNSEnabled {
-			srv, err := startDNSServer(cfg, hostSet, stats)
+			srv, err := startDNSServer(cfg, hostSet, stats, ruleLog)
 			if err != nil {
 				rt.DNSError = err.Error()
 			} else {
@@ -282,7 +288,7 @@ func cmdDaemon(args []string) int {
 		}
 		httpsStarted := false
 		if effective != "off" {
-			eng, err := startProxyEngine(effective, cfg, hostSet, rules, bypass, stats, ca)
+			eng, err := startProxyEngine(effective, cfg, hostSet, rules, bypass, stats, ca, ruleLog)
 			if err != nil {
 				rt.HTTPSError = err.Error()
 				effective = "off"
