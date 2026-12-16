@@ -35,6 +35,11 @@ type ProxyEngine struct {
 	stats    *Stats
 	ca       *CertAuthority
 	resolver *directResolver
+	mitmMu   sync.Mutex
+	// mitmAutoBypass temporarily disables decryption for hosts whose client
+	// rejected the generated certificate (for example due to certificate
+	// pinning). This keeps other applications working after the first failure.
+	mitmAutoBypass map[string]time.Time
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -78,17 +83,18 @@ func startProxyEngineAt(mode string, cfg Config, hosts *HostSet, rules *URLRuleS
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &ProxyEngine{
-		mode:     mode,
-		hosts:    hosts,
-		urlRules: rules,
-		bypass:   makeDomainSet(bypass),
-		stats:    stats,
-		ca:       ca,
-		resolver: newDirectResolver(upstreams),
-		ctx:      ctx,
-		cancel:   cancel,
-		ports:    ports,
-		conns:    make(map[net.Conn]struct{}),
+		mode:           mode,
+		hosts:          hosts,
+		urlRules:       rules,
+		bypass:         makeDomainSet(bypass),
+		stats:          stats,
+		ca:             ca,
+		resolver:       newDirectResolver(upstreams),
+		ctx:            ctx,
+		cancel:         cancel,
+		ports:          ports,
+		conns:          make(map[net.Conn]struct{}),
+		mitmAutoBypass: make(map[string]time.Time),
 	}
 	closeAll := func() {
 		for _, l := range e.tlsListeners {
@@ -240,6 +246,48 @@ func (e *ProxyEngine) untrackConn(c net.Conn) {
 	e.connMu.Lock()
 	delete(e.conns, c)
 	e.connMu.Unlock()
+}
+
+const mitmAutoBypassTTL = 10 * time.Minute
+
+// temporarilyBypassMITM remembers a host that failed TLS termination on the
+// client side. Subsequent connections to the same host are transparently
+// tunnelled for a while, which restores connectivity for pinned applications
+// without touching the user's persistent bypass list.
+func (e *ProxyEngine) temporarilyBypassMITM(host string) {
+	host = normalizeHost(host)
+	if host == "" {
+		return
+	}
+	now := time.Now()
+	e.mitmMu.Lock()
+	defer e.mitmMu.Unlock()
+	if e.mitmAutoBypass == nil {
+		e.mitmAutoBypass = make(map[string]time.Time)
+	}
+	e.mitmAutoBypass[host] = now.Add(mitmAutoBypassTTL)
+	if len(e.mitmAutoBypass) > 2048 {
+		for h, until := range e.mitmAutoBypass {
+			if !now.Before(until) {
+				delete(e.mitmAutoBypass, h)
+			}
+		}
+	}
+}
+
+func (e *ProxyEngine) mitmAutoBypassed(host string) bool {
+	host = normalizeHost(host)
+	if host == "" {
+		return false
+	}
+	e.mitmMu.Lock()
+	defer e.mitmMu.Unlock()
+	until, ok := e.mitmAutoBypass[host]
+	if ok && !time.Now().Before(until) {
+		delete(e.mitmAutoBypass, host)
+		return false
+	}
+	return ok
 }
 
 type metaConn struct {

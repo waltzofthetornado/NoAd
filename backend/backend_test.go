@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
@@ -97,6 +98,23 @@ example.com/*/promo/*
 	}
 	if globMatch("/ads?x", "/ads?x") != true {
 		t.Error("question mark must be literal in path patterns")
+	}
+	hostCases := []struct {
+		host string
+		want bool
+	}{
+		{"example.com", true},
+		{"cdn.example.com", true},
+		{"banner.example.net", true},
+		{"plain.example.org", true},
+		{"sub.plain.example.org", true},
+		{"example.org", false},
+		{"other.example", false},
+	}
+	for _, c := range hostCases {
+		if got := set.TouchesHost(c.host); got != c.want {
+			t.Errorf("TouchesHost(%q)=%v want %v", c.host, got, c.want)
+		}
 	}
 }
 
@@ -390,6 +408,12 @@ func TestClientHelloParsing(t *testing.T) {
 	if info.SNI != "ads.example.test" {
 		t.Fatalf("SNI=%q", info.SNI)
 	}
+	if len(info.ALPN) != 2 || info.ALPN[0] != "h2" || info.ALPN[1] != "http/1.1" {
+		t.Fatalf("ALPN=%v", info.ALPN)
+	}
+	if !info.SupportsHTTP11() {
+		t.Fatal("expected http/1.1 ALPN")
+	}
 	if len(raw) == 0 {
 		t.Fatal("no raw ClientHello bytes")
 	}
@@ -404,7 +428,9 @@ func newEngineTest(t *testing.T, mode string, hs *HostSet, rules *URLRuleSet, ca
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = io.WriteString(w, "upstream-ok:"+r.URL.Path+":"+r.Host)
 	})
-	upstream := httptest.NewTLSServer(handler)
+	upstream := httptest.NewUnstartedServer(handler)
+	upstream.EnableHTTP2 = true
+	upstream.StartTLS()
 	plainUpstream := httptest.NewServer(handler)
 	tlsURL, err := url.Parse(upstream.URL)
 	if err != nil {
@@ -427,6 +453,9 @@ func newEngineTest(t *testing.T, mode string, hs *HostSet, rules *URLRuleSet, ca
 	eng.testResolve = func(host string) (net.IP, int, bool) {
 		switch host {
 		case "normal.test.example":
+			p, _ := strconv.Atoi(tlsURL.Port())
+			return net.ParseIP("127.0.0.1"), p, true
+		case "unlisted.test.example":
 			p, _ := strconv.Atoi(tlsURL.Port())
 			return net.ParseIP("127.0.0.1"), p, true
 		case "plain.test.example":
@@ -511,6 +540,109 @@ func TestHTTPSMITMFiltering(t *testing.T) {
 		_ = conn.Close()
 		t.Fatal("blocked SNI unexpectedly completed TLS handshake")
 	}
+}
+
+func TestMITMSelectionAndAutoBypass(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := ensureCA(dir); err != nil {
+		t.Fatal(err)
+	}
+	ca, err := loadCertAuthority(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := ParseURLRulesData([]byte("normal.test.example/ads/*\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs := NewHostSet(nil, nil)
+	eng, _, upstream, plainUpstream := newEngineTest(t, "mitm", hs, &URLRuleSet{Rules: rules}, ca)
+	defer upstream.Close()
+	defer plainUpstream.Close()
+	defer eng.Close()
+	upstreamCert := upstream.Certificate().Raw
+
+	dial := func(serverName string, nextProtos []string, verify func(tls.ConnectionState) error) (*tls.Conn, error) {
+		d := &net.Dialer{Timeout: 5 * time.Second}
+		return tls.DialWithDialer(d, "tcp", "127.0.0.1:19443", &tls.Config{
+			ServerName:         serverName,
+			InsecureSkipVerify: true,
+			NextProtos:         nextProtos,
+			VerifyConnection:   verify,
+		})
+	}
+	sameCert := func(conn *tls.Conn) bool {
+		st := conn.ConnectionState()
+		return len(st.PeerCertificates) > 0 && bytes.Equal(st.PeerCertificates[0].Raw, upstreamCert)
+	}
+
+	// A host without a matching URL rule must be passed through untouched.
+	conn, err := dial("unlisted.test.example", []string{"http/1.1"}, nil)
+	if err != nil {
+		t.Fatalf("unlisted host dial: %v", err)
+	}
+	if !sameCert(conn) {
+		conn.Close()
+		t.Fatal("host outside URL rules was decrypted")
+	}
+	_ = conn.Close()
+
+	// HTTP/2-only clients cannot be handled by the HTTP/1.1 interception
+	// server, so they must be passed through even when the host has URL rules.
+	conn, err = dial("normal.test.example", []string{"h2"}, nil)
+	if err != nil {
+		t.Fatalf("h2-only dial: %v", err)
+	}
+	if !sameCert(conn) {
+		conn.Close()
+		t.Fatal("HTTP/2-only client was intercepted")
+	}
+	_ = conn.Close()
+
+	// A well-behaved HTTP/1.1 client to a URL-rule host is still decrypted.
+	conn, err = dial("normal.test.example", []string{"http/1.1"}, nil)
+	if err != nil {
+		t.Fatalf("MITM dial: %v", err)
+	}
+	if sameCert(conn) {
+		conn.Close()
+		t.Fatal("URL-rule host was not decrypted")
+	}
+	_ = conn.Close()
+
+	// A client that rejects the generated certificate (for example due to
+	// pinning) should trigger a temporary raw-tunnel fallback for that host.
+	rejected := false
+	verify := func(st tls.ConnectionState) error {
+		if len(st.PeerCertificates) > 0 && st.PeerCertificates[0].Issuer.CommonName == "NoAd Root CA" {
+			rejected = true
+			return fmt.Errorf("simulated certificate pinning rejection")
+		}
+		return nil
+	}
+	if conn, err := dial("normal.test.example", []string{"http/1.1"}, verify); err == nil {
+		_ = conn.Close()
+		t.Fatal("first client-pinned connection unexpectedly succeeded")
+	}
+	if !rejected {
+		t.Fatal("client did not receive a NoAd-signed certificate")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for !eng.mitmAutoBypassed("normal.test.example") && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !eng.mitmAutoBypassed("normal.test.example") {
+		t.Fatal("host was not scheduled for automatic bypass")
+	}
+	conn, err = dial("normal.test.example", []string{"http/1.1"}, verify)
+	if err != nil {
+		t.Fatalf("dial after automatic bypass: %v", err)
+	}
+	if !sameCert(conn) {
+		_ = conn.Close()
+		t.Fatal("automatic bypass did not pass through the real certificate")
+	}
+	_ = conn.Close()
 }
 
 func TestHTTPSSNIPassthroughAndPlainHTTP(t *testing.T) {

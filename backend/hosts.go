@@ -469,6 +469,25 @@ func (u *URLRuleSet) Blocked(host, pathQuery string) bool {
 	return false
 }
 
+// TouchesHost reports whether any URL rule applies to host or one of its
+// subdomains. The proxy uses this to limit TLS decryption to domains the user
+// actually wants URL filtering on.
+func (u *URLRuleSet) TouchesHost(host string) bool {
+	if u == nil {
+		return false
+	}
+	host = normalizeHost(host)
+	if host == "" {
+		return false
+	}
+	for _, r := range u.Rules {
+		if suffixMatch(host, r.Host) {
+			return true
+		}
+	}
+	return false
+}
+
 func suffixMatch(host, suffix string) bool {
 	return host == suffix || strings.HasSuffix(host, "."+suffix)
 }

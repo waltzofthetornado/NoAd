@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"strconv"
 	"strings"
@@ -22,6 +23,16 @@ const (
 type clientHelloInfo struct {
 	SNI    string
 	HasECH bool
+	ALPN   []string
+}
+
+func (i clientHelloInfo) SupportsHTTP11() bool {
+	for _, p := range i.ALPN {
+		if p == "http/1.1" {
+			return true
+		}
+	}
+	return false
 }
 
 // readClientHello reads the first TLS flight without consuming any bytes past
@@ -144,10 +155,40 @@ func parseClientHelloBody(body []byte) (clientHelloInfo, error) {
 			// Encrypted ClientHello. A MITM of the outer ClientHello would
 			// break ECH-capable clients, so always pass these through.
 			info.HasECH = true
+		case 0x0010:
+			if alpn, err := parseALPNExtension(ext); err == nil {
+				info.ALPN = alpn
+			}
 		}
 		off += el
 	}
 	return info, nil
+}
+
+func parseALPNExtension(ext []byte) ([]string, error) {
+	if len(ext) < 2 {
+		return nil, fmt.Errorf("ALPN too short")
+	}
+	listLen := int(binary.BigEndian.Uint16(ext[:2]))
+	if listLen == 0 || 2+listLen > len(ext) {
+		return nil, fmt.Errorf("bad ALPN list")
+	}
+	off := 2
+	end := 2 + listLen
+	var protocols []string
+	for off < end {
+		if off+1 > end {
+			return nil, fmt.Errorf("bad ALPN protocol length")
+		}
+		n := int(ext[off])
+		off++
+		if n == 0 || off+n > end {
+			return nil, fmt.Errorf("bad ALPN protocol")
+		}
+		protocols = append(protocols, string(ext[off:off+n]))
+		off += n
+	}
+	return protocols, nil
 }
 
 func parseSNIExtension(ext []byte) (string, error) {
@@ -285,8 +326,7 @@ func (e *ProxyEngine) handleTLSConn(client net.Conn) {
 		return
 	}
 
-	bypassMITM := host == "" || !isValidDomain(host) || hello.HasECH
-	if e.mode == "sni" || bypassMITM || (e.hosts != nil && e.hosts.Allowed(host)) || e.bypass.ContainsSuffix(host) {
+	if !e.shouldMITM(host, hello) {
 		if host != "" {
 			if e.stats != nil {
 				e.stats.HTTPSConnection(false, false)
@@ -319,6 +359,8 @@ func (e *ProxyEngine) handleTLSConn(client net.Conn) {
 		if e.stats != nil {
 			e.stats.HTTPSConnection(false, false)
 		}
+		e.temporarilyBypassMITM(host)
+		log.Printf("HTTPS 解密握手失败，暂时绕过该域名 %s: %v", host, err)
 		_ = client.Close()
 		return
 	}
@@ -331,6 +373,33 @@ func (e *ProxyEngine) handleTLSConn(client net.Conn) {
 	if !e.mitmQueue.Push(mt) {
 		_ = tlsConn.Close()
 	}
+}
+
+// shouldMITM decides whether a TLS connection should be terminated locally.
+// Decryption is deliberately limited to hosts covered by HTTPS URL rules and
+// to clients offering HTTP/1.1; everything else is passed through untouched.
+// This prevents certificate pinning or HTTP/2-only applications from losing
+// connectivity merely because decryption is enabled globally.
+func (e *ProxyEngine) shouldMITM(host string, hello clientHelloInfo) bool {
+	if e.mode != "mitm" || e.ca == nil || host == "" || !isValidDomain(host) || hello.HasECH {
+		return false
+	}
+	if !hello.SupportsHTTP11() {
+		return false
+	}
+	if e.hosts != nil && e.hosts.Allowed(host) {
+		return false
+	}
+	if e.bypass.ContainsSuffix(host) {
+		return false
+	}
+	if e.urlRules == nil || !e.urlRules.TouchesHost(host) {
+		return false
+	}
+	if e.mitmAutoBypassed(host) {
+		return false
+	}
+	return true
 }
 
 func sendTLSAlert(c net.Conn) {
