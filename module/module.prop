@@ -1,6 +1,6 @@
 id=noad
 name=NoAd
-version=1.0.16
-versionCode=116
+version=1.0.17
+versionCode=117
 author=NoAd
-description=系统级去广告：Hosts 规则 + DNS 过滤 + HTTPS 全量解密过滤（HTTP/2 / HTTP/1.1）+ 应用内推广过滤 + VPN/加速器兼容 + 排除应用 + 外部规则集订阅 + 每 24 小时清理广告 SDK 缓存；刷入或开机时自动安装/更新 NoAd 设置应用（Material 3 风格）。
+description=系统级去广告：Hosts 规则 + DNS 过滤 + HTTPS 全量解密过滤（HTTP/2 / HTTP/1.1，TLS 参数跟随客户端，证书固定自动回退 24 小时并持久化）+ 应用内推广过滤 + VPN/加速器兼容 + 排除应用 + 外部规则集订阅 + 每 24 小时清理广告 SDK 缓存；刷入或开机时自动安装/更新 NoAd 设置应用（Material 3 风格）。

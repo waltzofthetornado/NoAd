@@ -3,9 +3,11 @@
 #   - /system/etc/hosts   (active blocklist or a clean hosts file)
 #   - system CA stores    (merged store + NoAd Root CA, including Android 14+
 #                          /apex/com.android.conscrypt/cacerts)
+#   - user CA stores      (NoAd Intermediate CA for Chromium-compatible trust)
 # The helper is idempotent and is used both during boot and at runtime.
 
 DATA="${NOAD_DATA_DIR:-/data/adb/noad}"
+USER_CA_ROOT="${NOAD_USER_CA_ROOT:-/data/misc/user}"
 CFG="$DATA/config.conf"
 export PATH="/data/adb/magisk:/system/bin:/system/xbin:$PATH"
 umask 077
@@ -62,6 +64,99 @@ has_no_ad_ca() {
   dir="$1"
   [ -f "$dir/$CA_HASH.0" ] || return 1
   cmp -s "$CA_FILE" "$dir/$CA_HASH.0" 2>/dev/null
+}
+
+# user_ca_install adds the intermediate CA to each Android user's
+# /data/misc/user/<id>/cacerts-added store. Chromium requires a user-store
+# certificate instead of a system-store root for custom MITM CAs.
+user_ca_install() {
+  icert="$DATA/certs/ca-intermediate.crt"
+  ihashfile="$DATA/certs/ca-intermediate.hash"
+  [ -f "$icert" ] || return 0
+  if [ ! -f "$ihashfile" ]; then
+    log "intermediate CA hash missing"
+    return 1
+  fi
+  ihash="$(tr -d '[:space:]' < "$ihashfile")"
+  [ -n "$ihash" ] || { log "intermediate CA hash empty"; return 1; }
+  [ -d "$USER_CA_ROOT" ] || return 0
+
+  for ud in "$USER_CA_ROOT"/*; do
+    [ -d "$ud" ] || continue
+    case "${ud##*/}" in
+      ''|*[!0-9]*) continue ;;
+    esac
+    store="$ud/cacerts-added"
+    [ -L "$store" ] && continue
+    dest="$store/$ihash.0"
+    if [ -f "$dest" ]; then
+      cmp -s "$icert" "$dest" 2>/dev/null && continue
+      log "user CA collision at $dest; leaving it unchanged"
+      continue
+    fi
+    if [ ! -d "$store" ]; then
+      mkdir -p "$store" 2>/dev/null || { log "failed to create $store"; continue; }
+      owner="$(stat -c '%u:%g' "$ud" 2>/dev/null)"
+      [ -n "$owner" ] || owner="1000:1000"
+      chown "$owner" "$store" 2>/dev/null
+      chmod 0755 "$store" 2>/dev/null
+      if ! set_context_tree u:object_r:misc_user_data_file:s0 "$store"; then
+        log "failed to label $store"
+        if selinux_enforcing; then
+          continue
+        fi
+      fi
+    fi
+    owner="$(stat -c '%u:%g' "$ud" 2>/dev/null)"
+    [ -n "$owner" ] || owner="1000:1000"
+    tmp="$store/.noad-intermediate.$$"
+    cp -f "$icert" "$tmp" 2>/dev/null || {
+      log "failed to stage user CA in $store"
+      rm -f "$tmp" 2>/dev/null
+      continue
+    }
+    chmod 0644 "$tmp" 2>/dev/null
+    chown "$owner" "$tmp" 2>/dev/null
+    if ! set_context_tree u:object_r:misc_user_data_file:s0 "$tmp"; then
+      log "failed to label user CA file in $store"
+      if selinux_enforcing; then
+        rm -f "$tmp" 2>/dev/null
+        continue
+      fi
+    fi
+    mv -f "$tmp" "$dest" 2>/dev/null || {
+      log "failed to install user CA in $store"
+      rm -f "$tmp" 2>/dev/null
+      continue
+    }
+    log "user CA installed in $store"
+  done
+  return 0
+}
+
+user_ca_cleanup() {
+  icert="$DATA/certs/ca-intermediate.crt"
+  ihashfile="$DATA/certs/ca-intermediate.hash"
+  [ -f "$ihashfile" ] || return 0
+  ihash="$(tr -d '[:space:]' < "$ihashfile")"
+  [ -n "$ihash" ] || return 0
+  [ -d "$USER_CA_ROOT" ] || return 0
+
+  for ud in "$USER_CA_ROOT"/*; do
+    [ -d "$ud" ] || continue
+    case "${ud##*/}" in
+      ''|*[!0-9]*) continue ;;
+    esac
+    store="$ud/cacerts-added"
+    [ -L "$store" ] && continue
+    dest="$store/$ihash.0"
+    [ -f "$dest" ] || continue
+    if [ -f "$icert" ] && cmp -s "$icert" "$dest" 2>/dev/null; then
+      rm -f "$dest" 2>/dev/null
+      rmdir "$store" 2>/dev/null
+    fi
+  done
+  return 0
 }
 
 # bind_mount_retry SRC TARGET
@@ -182,6 +277,7 @@ apply_ca() {
         propagate_to_zygote "$SYS_STORE" "$DATA/ca-store"
       fi
     fi
+    user_ca_install || true
     return 0
   fi
 
@@ -240,10 +336,12 @@ apply_ca() {
       return 1
     fi
   fi
+  user_ca_install || true
   return 0
 }
 
 cleanup_mounts() {
+  user_ca_cleanup
   CA_FILE="$DATA/certs/ca.crt"
   HASH_FILE="$DATA/certs/ca.hash"
   CA_HASH=""

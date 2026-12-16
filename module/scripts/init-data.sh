@@ -93,7 +93,11 @@ if [ ! -f "$DATA/url-rules.txt" ]; then
 fi
 
 # --- CA certificate (generated once per installation) -----------------------
-if [ ! -f "$DATA/certs/ca.crt" ] || [ ! -f "$DATA/certs/ca.key" ]; then
+if [ ! -f "$DATA/certs/ca.crt" ] || [ ! -f "$DATA/certs/ca.key" ] \
+  || [ ! -f "$DATA/certs/ca.hash" ] \
+  || [ ! -f "$DATA/certs/ca-intermediate.crt" ] \
+  || [ ! -f "$DATA/certs/ca-intermediate.key" ] \
+  || [ ! -f "$DATA/certs/ca-intermediate.hash" ]; then
   if [ -x "$DATA/bin/noad" ]; then
     "$DATA/bin/noad" ca init > "$DATA/log/ca-init.log" 2>&1 || true
   fi
@@ -134,6 +138,9 @@ done
 [ -f "$DATA/certs/ca.key" ] && chmod 0600 "$DATA/certs/ca.key" 2>/dev/null
 [ -f "$DATA/certs/ca.crt" ] && chmod 0644 "$DATA/certs/ca.crt" 2>/dev/null
 [ -f "$DATA/certs/ca.hash" ] && chmod 0600 "$DATA/certs/ca.hash" 2>/dev/null
+[ -f "$DATA/certs/ca-intermediate.key" ] && chmod 0600 "$DATA/certs/ca-intermediate.key" 2>/dev/null
+[ -f "$DATA/certs/ca-intermediate.crt" ] && chmod 0644 "$DATA/certs/ca-intermediate.crt" 2>/dev/null
+[ -f "$DATA/certs/ca-intermediate.hash" ] && chmod 0600 "$DATA/certs/ca-intermediate.hash" 2>/dev/null
 
 # Context for the bind-mounted system hosts file.
 if command -v chcon >/dev/null 2>&1; then

@@ -85,6 +85,7 @@ final class StatusModel {
     static final class CertInfo {
         boolean exists;
         boolean trusted;
+        boolean userTrusted;
         String fingerprint = "";
         String subject = "";
         String hash = "";
@@ -192,6 +193,7 @@ final class StatusModel {
         if (ca != null) {
             s.ca.exists = ca.optBoolean("exists", false);
             s.ca.trusted = ca.optBoolean("trusted", false);
+            s.ca.userTrusted = ca.optBoolean("user_trusted", false);
             s.ca.fingerprint = ca.optString("fingerprint_sha256", "");
             s.ca.subject = ca.optString("subject", "");
             s.ca.hash = ca.optString("subject_hash", "");

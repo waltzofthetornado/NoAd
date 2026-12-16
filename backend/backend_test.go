@@ -395,6 +395,15 @@ func TestClientHelloParsing(t *testing.T) {
 	if len(info.ALPN) != 2 || info.ALPN[0] != "h2" || info.ALPN[1] != "http/1.1" {
 		t.Fatalf("ALPN=%v", info.ALPN)
 	}
+	if info.LegacyVersion == 0 {
+		t.Fatal("LegacyVersion was not parsed")
+	}
+	if len(info.CipherSuites) == 0 {
+		t.Fatal("CipherSuites were not parsed")
+	}
+	if len(info.SupportedVersions) == 0 {
+		t.Fatal("SupportedVersions were not parsed")
+	}
 	if !info.SupportsHTTP() {
 		t.Fatal("expected HTTP/1.1 or HTTP/2 ALPN")
 	}
@@ -436,7 +445,7 @@ func newEngineTest(t *testing.T, mode string, hs *HostSet, rules *URLRuleSet, ca
 	cfg := defaultConfig()
 	cfg.HTTPSMode = mode
 	stats := NewStats(t.TempDir())
-	eng, err := startProxyEngineAt(mode, cfg, hs, rules, []string{"allowed.test.example"}, stats, ca, proxyPorts{TLS4: 19443, TLS6: 19443, HTTP4: 19080, HTTP6: 19080}, nil)
+	eng, err := startProxyEngineAt(mode, cfg, hs, rules, []string{"allowed.test.example"}, stats, ca, proxyPorts{TLS4: 19443, TLS6: 19443, HTTP4: 19080, HTTP6: 19080}, nil, "")
 	if err != nil {
 		upstream.Close()
 		plainUpstream.Close()
@@ -621,7 +630,7 @@ func TestMITMSelectionAndAutoBypass(t *testing.T) {
 	// pinning) should trigger a temporary raw-tunnel fallback for that host.
 	rejected := false
 	verify := func(st tls.ConnectionState) error {
-		if len(st.PeerCertificates) > 0 && st.PeerCertificates[0].Issuer.CommonName == "NoAd Root CA" {
+		if len(st.PeerCertificates) > 0 && st.PeerCertificates[0].Issuer.CommonName == "NoAd Intermediate CA" {
 			rejected = true
 			return fmt.Errorf("simulated certificate pinning rejection")
 		}

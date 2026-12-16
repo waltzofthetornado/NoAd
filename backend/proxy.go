@@ -3,12 +3,15 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -36,6 +39,7 @@ type ProxyEngine struct {
 	ca       *CertAuthority
 	resolver *directResolver
 	ruleLog  *RuleMatchLogger
+	dataDir  string
 	mitmMu   sync.Mutex
 	// mitmAutoBypass temporarily disables decryption for hosts whose client
 	// rejected the generated certificate (for example due to certificate
@@ -67,11 +71,11 @@ type ProxyEngine struct {
 	testInsecureUpstream bool
 }
 
-func startProxyEngine(mode string, cfg Config, hosts *HostSet, rules *URLRuleSet, bypass []string, stats *Stats, ca *CertAuthority, ruleLog *RuleMatchLogger) (*ProxyEngine, error) {
-	return startProxyEngineAt(mode, cfg, hosts, rules, bypass, stats, ca, defaultProxyPorts(), ruleLog)
+func startProxyEngine(mode string, cfg Config, hosts *HostSet, rules *URLRuleSet, bypass []string, stats *Stats, ca *CertAuthority, ruleLog *RuleMatchLogger, dataDir string) (*ProxyEngine, error) {
+	return startProxyEngineAt(mode, cfg, hosts, rules, bypass, stats, ca, defaultProxyPorts(), ruleLog, dataDir)
 }
 
-func startProxyEngineAt(mode string, cfg Config, hosts *HostSet, rules *URLRuleSet, bypass []string, stats *Stats, ca *CertAuthority, ports proxyPorts, ruleLog *RuleMatchLogger) (*ProxyEngine, error) {
+func startProxyEngineAt(mode string, cfg Config, hosts *HostSet, rules *URLRuleSet, bypass []string, stats *Stats, ca *CertAuthority, ports proxyPorts, ruleLog *RuleMatchLogger, dataDir string) (*ProxyEngine, error) {
 	if mode != "sni" && mode != "mitm" {
 		return nil, fmt.Errorf("invalid HTTPS mode %q", mode)
 	}
@@ -92,12 +96,14 @@ func startProxyEngineAt(mode string, cfg Config, hosts *HostSet, rules *URLRuleS
 		ca:             ca,
 		resolver:       newDirectResolver(upstreams),
 		ruleLog:        ruleLog,
+		dataDir:        dataDir,
 		ctx:            ctx,
 		cancel:         cancel,
 		ports:          ports,
 		conns:          make(map[net.Conn]struct{}),
 		mitmAutoBypass: make(map[string]time.Time),
 	}
+	e.loadAutoBypass()
 	closeAll := func() {
 		for _, l := range e.tlsListeners {
 			_ = l.Close()
@@ -251,7 +257,64 @@ func (e *ProxyEngine) untrackConn(c net.Conn) {
 	e.connMu.Unlock()
 }
 
-const mitmAutoBypassTTL = 10 * time.Minute
+const mitmAutoBypassTTL = 24 * time.Hour
+
+func (e *ProxyEngine) autoBypassFilePath() string {
+	if e.dataDir == "" {
+		return ""
+	}
+	return filepath.Join(e.dataDir, "state", "mitm-auto-bypass.json")
+}
+
+// loadAutoBypass restores unexpired pinning bypasses recorded before the
+// daemon (or proxy engine) restarted.
+func (e *ProxyEngine) loadAutoBypass() {
+	path := e.autoBypassFilePath()
+	if path == "" {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var saved map[string]time.Time
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return
+	}
+	now := time.Now()
+	e.mitmMu.Lock()
+	defer e.mitmMu.Unlock()
+	if e.mitmAutoBypass == nil {
+		e.mitmAutoBypass = make(map[string]time.Time)
+	}
+	for host, until := range saved {
+		host = normalizeHost(host)
+		if host != "" && now.Before(until) {
+			e.mitmAutoBypass[host] = until
+		}
+	}
+}
+
+// saveAutoBypassLocked persists the in-memory bypass map. Callers must hold
+// mitmMu. Failures are ignored: a persistence error must never break traffic.
+func (e *ProxyEngine) saveAutoBypassLocked() {
+	path := e.autoBypassFilePath()
+	if path == "" {
+		return
+	}
+	data, err := json.Marshal(e.mitmAutoBypass)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0644); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, path)
+}
 
 // temporarilyBypassMITM remembers a host that failed TLS termination on the
 // client side. Subsequent connections to the same host are transparently
@@ -276,6 +339,7 @@ func (e *ProxyEngine) temporarilyBypassMITM(host string) {
 			}
 		}
 	}
+	e.saveAutoBypassLocked()
 }
 
 func (e *ProxyEngine) mitmAutoBypassed(host string) bool {

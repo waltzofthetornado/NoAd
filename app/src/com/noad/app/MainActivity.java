@@ -432,9 +432,10 @@ public class MainActivity extends Activity {
                 "保存到 Download/NoAd-CA.crt", maintain, true, v -> exportCA());
         String caSub;
         if (!status.ca.exists) caSub = "证书尚未生成";
-        else caSub = "系统信任：" + (status.ca.trusted ? "是" : "否（重启后生效）")
-                + " · 有效期至 " + date(status.ca.notAfter);
-        addProtectionAction(httpsActions, R.drawable.ic_lock, "NoAd Root CA",
+        else caSub = "系统：" + (status.ca.trusted ? "已信任" : "否（重启后生效）")
+                + " · 用户证书：" + (status.ca.userTrusted ? "已安装" : "未安装")
+                + " · 至 " + date(status.ca.notAfter);
+        addProtectionAction(httpsActions, R.drawable.ic_lock, "NoAd CA 信任状态",
                 caSub, true, false, null);
         attachActionGroup(httpsCard, httpsActions);
 
@@ -724,8 +725,8 @@ public class MainActivity extends Activity {
                         String extra = (status.ca.exists && status.ca.trusted) ? ""
                                 : "\n\n当前 CA 尚未被系统信任：启用后需要重启设备，在生效前会自动保持域名拦截。";
                         MaterialDialog.showConfirm(this, "启用解密过滤？",
-                                "NoAd 会使用本机 Root CA，对所有可识别的 HTTPS 连接终止 TLS，并按 Host / URL 规则检查请求；原生支持 HTTP/2 与 HTTP/1.1。"
-                                        + "白名单、解密绕过、ECH、非 HTTP ALPN 和握手失败的域名保持直连；若某个域名拒绝证书，会自动回退为直连 10 分钟以避免影响应用联网。"
+                                "NoAd 会使用本机 Root CA + 中间 CA，对所有可识别的 HTTPS 连接终止 TLS，并按 Host / URL 规则检查请求；原生支持 HTTP/2 与 HTTP/1.1，TLS 版本与密码套件跟随客户端。"
+                                        + "白名单、解密绕过、ECH、非 HTTP ALPN 和握手失败的域名保持直连；若某个域名拒绝证书，会自动回退为直连 24 小时并持久化，避免反复失败影响应用联网。"
                                         + "仍可在“HTTPS 规则与解密绕过”中排除域名，或关闭解密过滤。" + extra,
                                 "启用", "取消", false, () -> requestConfig("https_mode", "mitm"));
                     }

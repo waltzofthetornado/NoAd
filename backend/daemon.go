@@ -288,7 +288,7 @@ func cmdDaemon(args []string) int {
 		}
 		httpsStarted := false
 		if effective != "off" {
-			eng, err := startProxyEngine(effective, cfg, hostSet, rules, bypass, stats, ca, ruleLog)
+			eng, err := startProxyEngine(effective, cfg, hostSet, rules, bypass, stats, ca, ruleLog, dd)
 			if err != nil {
 				rt.HTTPSError = err.Error()
 				effective = "off"

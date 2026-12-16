@@ -21,9 +21,12 @@ const (
 )
 
 type clientHelloInfo struct {
-	SNI    string
-	HasECH bool
-	ALPN   []string
+	SNI               string
+	HasECH            bool
+	ALPN              []string
+	LegacyVersion     uint16
+	CipherSuites      []uint16
+	SupportedVersions []uint16
 }
 
 func (i clientHelloInfo) SupportsHTTP() bool {
@@ -37,6 +40,122 @@ func (i clientHelloInfo) SupportsHTTP() bool {
 		}
 	}
 	return false
+}
+
+// mirrorNextProtos returns only the HTTP protocols that both the client and
+// NoAd support, preserving the client's preference order.
+func (i clientHelloInfo) mirrorNextProtos() []string {
+	var out []string
+	for _, p := range i.ALPN {
+		if p != "h2" && p != "http/1.1" {
+			continue
+		}
+		seen := false
+		for _, existing := range out {
+			if existing == p {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// tlsVersionRange limits the MITM server to certificate-authenticated TLS
+// versions that the client actually offered. TLS 1.2 and 1.3 are the only
+// versions NoAd can terminate.
+func (i clientHelloInfo) tlsVersionRange() (uint16, uint16, bool) {
+	if len(i.SupportedVersions) == 0 {
+		if i.LegacyVersion == 0 {
+			// Zero value used by older synthetic callers/tests.
+			return tls.VersionTLS12, tls.VersionTLS13, true
+		}
+		if i.LegacyVersion < tls.VersionTLS12 {
+			return 0, 0, false
+		}
+		return tls.VersionTLS12, tls.VersionTLS12, true
+	}
+	has12, has13 := false, false
+	for _, v := range i.SupportedVersions {
+		switch v {
+		case tls.VersionTLS12:
+			has12 = true
+		case tls.VersionTLS13:
+			has13 = true
+		}
+	}
+	if !has12 && !has13 {
+		return 0, 0, false
+	}
+	switch {
+	case has13 && !has12:
+		return tls.VersionTLS13, tls.VersionTLS13, true
+	case has13:
+		return tls.VersionTLS12, tls.VersionTLS13, true
+	default:
+		return tls.VersionTLS12, tls.VersionTLS12, true
+	}
+}
+
+// tlsMirrorCipherSuites returns the ECDSA-capable TLS 1.2 suites offered by
+// the client that Go can actually negotiate.
+func tlsMirrorCipherSuites(client []uint16) []uint16 {
+	available := make(map[uint16]bool)
+	for _, cs := range tls.CipherSuites() {
+		if !strings.Contains(cs.Name, "ECDHE_ECDSA") {
+			continue
+		}
+		for _, v := range cs.SupportedVersions {
+			if v == tls.VersionTLS12 {
+				available[cs.ID] = true
+				break
+			}
+		}
+	}
+	var out []uint16
+	seen := make(map[uint16]bool)
+	for _, id := range client {
+		if available[id] && !seen[id] {
+			out = append(out, id)
+			seen[id] = true
+		}
+	}
+	return out
+}
+
+func (i clientHelloInfo) mirrorTLSCompatible() bool {
+	_, maxVersion, ok := i.tlsVersionRange()
+	if !ok {
+		return false
+	}
+	if maxVersion >= tls.VersionTLS13 {
+		return true
+	}
+	if len(i.CipherSuites) == 0 {
+		// Synthetic callers without a parsed ClientHello.
+		return true
+	}
+	return len(tlsMirrorCipherSuites(i.CipherSuites)) > 0
+}
+
+func (i clientHelloInfo) mirrorTLSConfig(leaf *tls.Certificate) *tls.Config {
+	minVersion, maxVersion, ok := i.tlsVersionRange()
+	if !ok {
+		minVersion, maxVersion = tls.VersionTLS12, tls.VersionTLS12
+	}
+	cfg := &tls.Config{
+		Certificates: []tls.Certificate{*leaf},
+		MinVersion:   minVersion,
+		MaxVersion:   maxVersion,
+		NextProtos:   i.mirrorNextProtos(),
+	}
+	if suites := tlsMirrorCipherSuites(i.CipherSuites); len(suites) > 0 {
+		cfg.CipherSuites = suites
+	}
+	return cfg
 }
 
 // readClientHello reads the first TLS flight without consuming any bytes past
@@ -101,6 +220,7 @@ func parseClientHelloBody(body []byte) (clientHelloInfo, error) {
 	if len(body) < 34 {
 		return info, fmt.Errorf("ClientHello too short")
 	}
+	info.LegacyVersion = binary.BigEndian.Uint16(body[0:2])
 	off := 34 // legacy_version + random
 	if off >= len(body) {
 		return info, fmt.Errorf("missing session id")
@@ -118,6 +238,9 @@ func parseClientHelloBody(body []byte) (clientHelloInfo, error) {
 	off += 2
 	if csLen == 0 || csLen%2 != 0 || off+csLen > len(body) {
 		return info, fmt.Errorf("bad cipher suites")
+	}
+	for i := 0; i < csLen; i += 2 {
+		info.CipherSuites = append(info.CipherSuites, binary.BigEndian.Uint16(body[off+i:off+i+2]))
 	}
 	off += csLen
 	if off >= len(body) {
@@ -163,6 +286,10 @@ func parseClientHelloBody(body []byte) (clientHelloInfo, error) {
 			if alpn, err := parseALPNExtension(ext); err == nil {
 				info.ALPN = alpn
 			}
+		case 0x002b:
+			if versions, err := parseSupportedVersionsExtension(ext); err == nil {
+				info.SupportedVersions = versions
+			}
 		}
 		off += el
 	}
@@ -193,6 +320,21 @@ func parseALPNExtension(ext []byte) ([]string, error) {
 		off += n
 	}
 	return protocols, nil
+}
+
+func parseSupportedVersionsExtension(ext []byte) ([]uint16, error) {
+	if len(ext) < 3 {
+		return nil, fmt.Errorf("supported_versions too short")
+	}
+	n := int(ext[0])
+	if n == 0 || n%2 != 0 || 1+n > len(ext) {
+		return nil, fmt.Errorf("bad supported_versions list")
+	}
+	out := make([]uint16, 0, n/2)
+	for off := 1; off < 1+n; off += 2 {
+		out = append(out, binary.BigEndian.Uint16(ext[off:off+2]))
+	}
+	return out, nil
 }
 
 func parseSNIExtension(ext []byte) (string, error) {
@@ -369,11 +511,7 @@ func (e *ProxyEngine) handleTLSConn(client net.Conn) {
 		return
 	}
 	replay := &replayConn{Conn: client, buf: raw, meta: meta}
-	tlsConn := tls.Server(replay, &tls.Config{
-		Certificates: []tls.Certificate{*leaf},
-		NextProtos:   []string{"h2", "http/1.1"},
-		MinVersion:   tls.VersionTLS12,
-	})
+	tlsConn := tls.Server(replay, hello.mirrorTLSConfig(leaf))
 	hsCtx, cancel := context.WithTimeout(e.ctx, 20*time.Second)
 	err = tlsConn.HandshakeContext(hsCtx)
 	cancel()
@@ -437,6 +575,9 @@ func (e *ProxyEngine) decideMITM(host string, hello clientHelloInfo) tlsMITMDeci
 	}
 	if e.mitmAutoBypassed(host) {
 		return tlsMITMDecision{Reason: "自动绕过"}
+	}
+	if !hello.mirrorTLSCompatible() {
+		return tlsMITMDecision{Reason: "TLS参数不兼容"}
 	}
 	return tlsMITMDecision{MITM: true, Reason: "解密"}
 }
