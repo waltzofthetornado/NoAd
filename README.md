@@ -8,7 +8,7 @@
 
 **NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS 域名/解密过滤**，可按应用排除 DNS/HTTPS 透明过滤，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入时和开机后，模块会自动安装/更新名为 **NoAd** 的 Material 3 风格设置应用，无需手动安装；重启后它也会作为系统应用出现。
 
-> 版本 1.0.13 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.0.14 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -24,6 +24,7 @@
 | 排除应用 | 在 App 的“维护 → 排除应用”中选择要放行的应用；后台将包名解析为 UID，并在 DNS/HTTPS 透明过滤链中提前放行。已开启排除的应用会按名称排在列表顶部。Hosts 仍为系统级规则，无法按应用排除。 |
 | HTTPS 过滤 | 三种模式：`关闭` / `域名拦截`（只读 SNI，不解密）/ `解密过滤`（对本机可识别的 HTTPS 连接用本机 CA 终止 TLS，原生支持 HTTP/2 与 HTTP/1.1；白名单、解密绕过、ECH、非 HTTP ALPN 与自动回退的连接保持直连）。 |
 | HTTPS URL 规则 | 解密模式下按“域名/路径通配符”拦截，例如 `youtube.com/pagead/*`、`example.com/ads/*`。 |
+| 应用内推广过滤 | 在 `解密过滤` 模式下对 `api.coolapk.com` 的酷安信息流 API 响应做字段级过滤：移除信息流/回复列表中的推广卡片、推广回复、精选配件、热搜和指定活动卡片；不匹配的响应保持原样，非解密模式不生效。 |
 | 解密绕过 | 使用证书固定（pinning）的域名、支付、账号服务可直接透明转发，不做 TLS 解密；仍会经过 SNI 域名拦截。预置项还包含哔哩哔哩 / PiliPlus 客户端相关域名。 |
 | 广告缓存清理 | 每 24 小时扫描 `/data/user`、`/data/user_de`、`/data/media/*/Android/data` 中的 App `cache` 目录，只删除名称符合广告 SDK 特征的子目录/文件，不碰应用数据、数据库与普通缓存。 |
 | 定时可靠性 | 上次清理时间写入 `state/cleanup.json`；即使频繁重启，也不会出现“每次开机都清一次”，离线或错过后会在下一次守护进程检查时补做。 |
@@ -37,7 +38,7 @@
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.0.13.zip`（本仓库 Releases，或自行执行构建脚本生成）。
+1. 下载发布包 `NoAd-v1.0.14.zip`（本仓库 Releases，或自行执行构建脚本生成）。
 2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
 3. 安装完成后 **重启设备**。刷入脚本会尝试通过 `pm install -r` 立即安装/更新内置 NoAd 设置应用；若刷入环境无法使用 `pm`，开机的 `service.sh` 会自动重试，日志在 `/data/adb/noad/log/apk-install.log`。
 4. 桌面会出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
@@ -310,7 +311,7 @@ cd backend && go test ./...
 cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .
 
 # 生成 App 更新清单（发布时上传为 update.json）
-tools/make_update_manifest.py --tag v1.0.13 --notes release-notes-v1.0.13.md --dist dist
+tools/make_update_manifest.py --tag v1.0.14 --notes release-notes-v1.0.14.md --dist dist
 
 # 离线重算内置 hosts 基础表（使用 assets/ 中的快照）
 tools/rebuild_base_hosts.sh
@@ -321,7 +322,7 @@ tools/rebuild_base_hosts.sh
 - App 的版本检查优先读取发布资产 `update.json`，不会请求 `api.github.com`；发布新版本时需使用 `tools/make_update_manifest.py` 生成该文件并上传到对应 GitHub Release，同时上传 `SHA256SUMS-<tag>.txt` 供旧版本回退校验。
 - 构建脚本面向 Linux/macOS 主机。如果 Android build-tools 只有 x86_64 二进制而主机是 ARM64，可用 `qemu-x86_64-static` 包装 `aapt2` 和 `zipalign`，并通过环境变量传给 `build_apk.sh`；普通 x86_64 主机可直接使用 SDK 的 build-tools。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建；Material 3 风格由项目内自绘组件实现（顶部应用栏、Material 开关、对话框、底部操作表、卡片与行动区），不引入 Material Components 库。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `113` / `1.0.13`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.13`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `114` / `1.0.14`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.14`。
 
 ### 目录结构
 
@@ -376,12 +377,13 @@ tools/rebuild_base_hosts.sh
 - 本机 CA 被系统信任时，所有应用都会信任它；启用模块即表示你接受这一安全权衡。
 - App 内版本更新优先访问发布资产 `update.json`（旧版本没有该资产时回退到 `/releases/latest` 重定向），不调用 GitHub API；仍需要仓库公开且设备能访问 GitHub Releases。网络不可用时仍可手动下载 ZIP 刷入。更新包只保存到 `Download/NoAd`；App 不会自动安装，需由用户在 KernelSU/Magisk 中手动刷入并重启。
 - 规则集订阅的实际下载由 root 后端执行；同一规则集的多个镜像按配置顺序尝试，失败时保留该规则集已有缓存。旧版聚合缓存首次迁移需要联网刷新剩余启用的规则集（最多 60 秒）；如果网络不可用，首次删除/停用会同时移除无法归属的旧远程规则，之后需手动更新恢复其余规则集。
-- 酷安等应用内信息流推广内容由应用自己的正文 API 返回，不是独立的广告域名请求；基于 Hosts / URL 的过滤无法在不破坏正文的情况下去除，需要在 HTTPS 解密后增加应用级 JSON 响应改写。当前版本只记录该限制，未内置信息流广告改写。
+- 酷安信息流推广内容由 `api.coolapk.com` 的 JSON 正文返回，Hosts / URL 规则无法在不破坏正文的情况下去除；本版本在解密模式下内置了酷安接口的字段级过滤。其他应用的信息流推广若同样由自身 API 返回，仍需要单独适配响应改写，不能通过通用 URL 规则自动移除。
 
 ---
 
 ## 更新日志
 
+- **v1.0.14**（2026-12-16）：HTTPS 解密模式新增酷安信息流推广过滤：对 `api.coolapk.com` 的 `feed/detail`、`feed/replyList`、`main/dataList`、`main/indexV*`、`main/init`、`page/dataList` JSON 响应移除推广卡片、推广回复、精选配件、热搜和指定活动项；上游请求强制未压缩响应，其他请求保持原样，补充单元测试与文档。
 - **v1.0.13**（2026-12-16）：运行日志页新增搜索框（实时筛选、匹配行数、清除）并将单页/后端读取上限从 300 行提升到 2000 行；解密绕过默认加入哔哩哔哩 / PiliPlus 相关域名，升级时对已有配置一次性补齐缺失项，修复开启“解密过滤”后哔哩哔哩 / PiliPlus 仍无法联网的问题；文档补充酷安应用内信息流广告需响应体改写的限制。 
 - **v1.0.12**（2026-12-16）：HTTPS 解密重写为全量 MITM，原生支持 HTTP/2 与 HTTP/1.1：下游 ALPN 同时协商 `h2` 与 `http/1.1`，上游传输启用 HTTP/2，无 ALPN 的客户端按 HTTP/1.1 处理；不再限制“命中 URL 规则 + HTTP/1.1”。白名单、解密绕过、ECH、排除应用、VPN/加速器兼容与证书拒绝后的 10 分钟自动直连回退保持不变；补充全量 MITM 选择、HTTP/2 解密与 ALPN 解析测试。
 - **v1.0.11**（2026-12-16）：App 重构为 Material 3 风格：固定顶部应用栏、保护状态卡、Material 3 开关/对话框/底部操作表、分组保护卡片与内嵌操作；把 Hosts 更新、规则集订阅、规则管理、缓存立即清理、CA 导出与状态移入对应防护选项，并将维护区收敛为排除应用与运行日志。排除应用列表改为已开启排除的应用按名称排在未开启应用上方；排除应用保存/切换后立即重新排序。排除 UID 解析新增应用数据目录属主后备，未解析到 UID 时显示提示；整合 v1.0.10 的 HTTPS 解密范围限制，修复第三方哔哩哔哩客户端（如 PiliPlus）在解密过滤下可能无法联网的问题。

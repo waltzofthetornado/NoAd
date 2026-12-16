@@ -599,6 +599,7 @@ func (e *ProxyEngine) proxyRequest(w http.ResponseWriter, r *http.Request, m *co
 		return
 	}
 	target := &url.URL{Scheme: scheme, Host: targetHost}
+	rewriteCoolapk := scheme == "https" && shouldRewriteCoolapk(targetHost, r.URL.Path)
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
@@ -612,6 +613,17 @@ func (e *ProxyEngine) proxyRequest(w http.ResponseWriter, r *http.Request, m *co
 			} {
 				pr.Out.Header.Del(h)
 			}
+			if rewriteCoolapk {
+				// Ask Coolapk for an uncompressed feed so the JSON body can be
+				// filtered without losing the original response on parse errors.
+				pr.Out.Header.Set("Accept-Encoding", "identity")
+			}
+		},
+		ModifyResponse: func(resp *http.Response) error {
+			if rewriteCoolapk {
+				return rewriteCoolapkResponse(resp)
+			}
+			return nil
 		},
 		Transport:     tr,
 		FlushInterval: -1,
