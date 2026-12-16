@@ -2,6 +2,10 @@
 
 ![NoAd 应用图标](docs/icon.png)
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/waltzofthetornado/NoAd)
+[![Magisk / KernelSU](https://img.shields.io/badge/Magisk-KernelSU-00A98F)](https://github.com/waltzofthetornado/NoAd)
+
 **NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS 域名/解密过滤**，可按应用排除 DNS/HTTPS 透明过滤，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入时和开机后，模块会自动安装/更新名为 **NoAd** 的 Material 3 风格设置应用，无需手动安装；重启后它也会作为系统应用出现。
 
 > 版本 1.0.11 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
@@ -335,9 +339,12 @@ tools/rebuild_base_hosts.sh
 │   └── system/priv-app/NoAd/NoAd.apk
 ├── assets/               原始图标与规则源快照（用于重新生成）
 ├── docs/                 图标预览
-├── licenses/             规则源许可证
+├── licenses/             第三方许可证全文（规则源、Go、Material Icons、Apache）
 ├── tools/                构建/资源/基础表重建脚本
 ├── dist/                 构建产物（ZIP / APK）
+├── CONTRIBUTING.md       贡献指南
+├── SECURITY.md           安全政策与漏洞报告
+├── THIRD_PARTY_NOTICES.md 第三方声明
 ├── module.prop 等        Magisk / KernelSU 模块入口与生命周期脚本
 ├── README.md
 └── LICENSE
@@ -389,13 +396,25 @@ tools/rebuild_base_hosts.sh
 
 ---
 
+## 参与贡献
+
+欢迎提交 Issue 和 Pull Request。开始前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 与
+[SECURITY.md](SECURITY.md)；安全漏洞请通过 GitHub 私密漏洞报告提交，不要公开发布利用细节。
+
+- 后端测试：`cd backend && go test ./...`
+- 后端真实源网络测试：`cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .`
+- 交叉编译后端：`tools/build_backend.sh`
+- 提交前建议运行 `go test ./...`、`gofmt -l backend`、`go vet ./...` 与模块脚本语法检查。
+- 提交贡献即表示同意以项目的 MIT 许可证发布；请勿提交签名密钥与设备凭据。
+
 ## 许可证与致谢
 
-- NoAd 代码：MIT（见 [LICENSE](LICENSE)）。
+- NoAd 原始代码、文档和项目自有图标：MIT（见 [LICENSE](LICENSE)）。
+- 第三方规则、界面图标、Go 运行时等完整声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)；许可证全文位于 [`licenses/`](licenses/)。
 - 基础规则来源：
   - [1Hosts (Lite)](https://github.com/badmojr/1Hosts) — Mozilla Public License 2.0；许可证全文见 `licenses/LICENSE-1Hosts.txt`。
   - [AdAway default blocklist](https://adaway.org/hosts.txt) — Creative Commons Attribution 3.0；许可证全文见 `licenses/LICENSE-AdAway.txt`。
   - [StevenBlack/hosts](https://github.com/StevenBlack/hosts) — MIT（常用规则集预设）。
   - [HaGeZi DNS blocklists](https://github.com/hagezi/dns-blocklists) — GPL-3.0（常用规则集预设）。
 - 规则在运行时从规则集订阅生成的 `sources.txt` 中配置的地址下载；`assets/` 保留了构建时使用的快照。若再分发本模块，请保留上述署名与许可证。
-- 图标由用户提供的图片生成：裁剪、去白底透明化后用于 Android 自适应/传统启动图标与文档预览。
+- 图标原图由项目所有者提供，随项目以 MIT 许可证发布；裁剪、去白底透明化后用于 Android 自适应/传统启动图标与文档预览（见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。

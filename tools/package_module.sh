@@ -15,8 +15,12 @@ rm -rf "$STAGE/bin/x86" 2>/dev/null || true
 find "$STAGE" -name '.DS_Store' -delete 2>/dev/null || true
 
 # Documentation and licenses live at the module zip root for reference.
-cp README.md LICENSE "$STAGE/" 2>/dev/null || true
+cp README.md LICENSE THIRD_PARTY_NOTICES.md "$STAGE/" 2>/dev/null || true
 cp -a docs "$STAGE/" 2>/dev/null || true
+# Merge the repository-level third-party license texts (Go, Material Icons,
+# 1Hosts, AdAway) with the module's own licenses directory.
+mkdir -p "$STAGE/licenses"
+cp -a "$ROOT/licenses/." "$STAGE/licenses/" 2>/dev/null || true
 
 # Permissions must be right inside the zip (Magisk preserves them).
 find "$STAGE" -type d -exec chmod 0755 {} +
