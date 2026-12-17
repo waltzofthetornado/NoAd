@@ -535,7 +535,7 @@ func computeNetSignature(dataDir string, cfg Config, vpn VPNInfo, appExcludeSig 
 	b.WriteByte('|')
 	b.WriteString(appExcludeSig)
 	for _, name := range []string{
-		hostsFileName, allowlistFileName, urlRulesFileName, bypassFileName,
+		hostsFileName, allowlistFileName, allowGeneratedFileName, urlRulesFileName, bypassFileName,
 		filepath.Join("certs", "ca.crt"),
 	} {
 		b.WriteByte('|')

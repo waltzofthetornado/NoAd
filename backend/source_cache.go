@@ -37,6 +37,20 @@ func sourceCacheKey(urls []string) string {
 	return sha256Hex([]byte(strings.Join(canonical, "\n")))
 }
 
+// sourceCacheKeyForCategory keeps the legacy URL-only key for block lists and
+// namespaces allow-list caches so identical mirror URLs cannot share a cache
+// across the two rule categories.
+func sourceCacheKeyForCategory(category string, urls []string) string {
+	key := sourceCacheKey(urls)
+	if key == "" {
+		return ""
+	}
+	if canonicalSubscriptionCategory(category) == subscriptionCategoryAllow {
+		return sha256Hex([]byte("allow\n" + key))
+	}
+	return key
+}
+
 func sourceCacheDir(dataDir string) string {
 	return dataFile(dataDir, sourceCacheDirName)
 }
@@ -76,7 +90,11 @@ func sourceCachePath(dataDir, key string) string {
 }
 
 func loadSourceCacheDomains(dataDir string, urls []string) []string {
-	key := sourceCacheKey(urls)
+	return loadSourceCacheDomainsForCategory(dataDir, subscriptionCategoryBlock, urls)
+}
+
+func loadSourceCacheDomainsForCategory(dataDir, category string, urls []string) []string {
+	key := sourceCacheKeyForCategory(category, urls)
 	if key == "" {
 		return nil
 	}
@@ -84,7 +102,11 @@ func loadSourceCacheDomains(dataDir string, urls []string) []string {
 }
 
 func writeSourceCacheDomains(dataDir string, urls []string, domains []string) error {
-	key := sourceCacheKey(urls)
+	return writeSourceCacheDomainsForCategory(dataDir, subscriptionCategoryBlock, urls, domains)
+}
+
+func writeSourceCacheDomainsForCategory(dataDir, category string, urls []string, domains []string) error {
+	key := sourceCacheKeyForCategory(category, urls)
 	if key == "" {
 		return nil
 	}
@@ -106,7 +128,7 @@ func writeSourceCacheDomains(dataDir string, urls []string, domains []string) er
 func validSourceCacheKeys(subs []Subscription) map[string]struct{} {
 	keys := make(map[string]struct{}, len(subs))
 	for _, s := range subs {
-		if key := sourceCacheKey(s.URLs); key != "" {
+		if key := sourceCacheKeyForCategory(s.Category, s.URLs); key != "" {
 			keys[key] = struct{}{}
 		}
 	}
@@ -141,10 +163,14 @@ func cleanupSourceCaches(dataDir string, validKeys map[string]struct{}) error {
 // the currently enabled source groups. The second result counts enabled groups
 // whose cache is not available yet.
 func loadRemoteFromSourceCaches(dataDir string, groups [][]string) ([]string, int) {
+	return loadRemoteFromSourceCachesForCategory(dataDir, subscriptionCategoryBlock, groups)
+}
+
+func loadRemoteFromSourceCachesForCategory(dataDir, category string, groups [][]string) ([]string, int) {
 	set := make(map[string]struct{})
 	missing := 0
 	for _, group := range groups {
-		key := sourceCacheKey(group)
+		key := sourceCacheKeyForCategory(category, group)
 		if key == "" {
 			continue
 		}
@@ -164,9 +190,13 @@ func loadRemoteFromSourceCaches(dataDir string, groups [][]string) ([]string, in
 }
 
 func sourceGroupCacheKeys(groups [][]string) map[string]struct{} {
+	return sourceGroupCacheKeysForCategory(subscriptionCategoryBlock, groups)
+}
+
+func sourceGroupCacheKeysForCategory(category string, groups [][]string) map[string]struct{} {
 	keys := make(map[string]struct{}, len(groups))
 	for _, group := range groups {
-		if key := sourceCacheKey(group); key != "" {
+		if key := sourceCacheKeyForCategory(category, group); key != "" {
 			keys[key] = struct{}{}
 		}
 	}
@@ -174,14 +204,29 @@ func sourceGroupCacheKeys(groups [][]string) map[string]struct{} {
 }
 
 func enabledSubscriptionGroups(subs []Subscription) [][]string {
+	return enabledSubscriptionGroupsForCategory(subs, subscriptionCategoryBlock)
+}
+
+func enabledSubscriptionGroupsForCategory(subs []Subscription, category string) [][]string {
+	category = canonicalSubscriptionCategory(category)
 	groups := make([][]string, 0, len(subs))
 	for _, s := range subs {
-		if !s.Enabled {
+		if !s.Enabled || subscriptionCategory(s) != category {
 			continue
 		}
 		groups = append(groups, append([]string(nil), s.URLs...))
 	}
 	return groups
+}
+
+func mergeCacheKeySets(sets ...map[string]struct{}) map[string]struct{} {
+	out := make(map[string]struct{})
+	for _, set := range sets {
+		for key := range set {
+			out[key] = struct{}{}
+		}
+	}
+	return out
 }
 
 func sourceCacheKeysRemoved(oldKeys, newKeys map[string]struct{}) bool {

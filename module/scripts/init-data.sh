@@ -132,7 +132,7 @@ fi
 # --- permissions ------------------------------------------------------------
 chown 0:0 "$DATA/hosts" "$DATA/hosts.clean" "$DATA/hosts.base" 2>/dev/null
 chmod 0644 "$DATA/hosts" "$DATA/hosts.clean" "$DATA/hosts.base" 2>/dev/null
-for f in config.conf sources.txt subscriptions.json app-exclude.json custom-hosts.txt allowlist.txt url-rules.txt https-bypass.txt cleanup-skip.txt; do
+for f in config.conf sources.txt sources-allow.txt subscriptions.json app-exclude.json custom-hosts.txt allowlist.txt allowlist.generated.txt url-rules.txt https-bypass.txt cleanup-skip.txt; do
   chmod 0600 "$DATA/$f" 2>/dev/null
 done
 [ -f "$DATA/certs/ca.key" ] && chmod 0600 "$DATA/certs/ca.key" 2>/dev/null

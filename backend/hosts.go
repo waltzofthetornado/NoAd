@@ -319,6 +319,35 @@ func parseAllowLine(line string) (string, bool) {
 	return h, true
 }
 
+// ParseAllowSourceData parses external allow rules. It accepts AdGuard-style
+// allow rules, plain domains, and hosts-format allow sources.
+func ParseAllowSourceData(data []byte) []string {
+	seen := make(map[string]struct{})
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	sc.Buffer(make([]byte, 64*1024), 2*1024*1024)
+	for sc.Scan() {
+		line := strings.TrimSpace(strings.TrimSuffix(sc.Text(), "\r"))
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") {
+			continue
+		}
+		if d, ok := parseAllowLine(line); ok {
+			seen[d] = struct{}{}
+			continue
+		}
+		if domains, ok := parseHostLine(line); ok {
+			for _, d := range domains {
+				seen[d] = struct{}{}
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for d := range seen {
+		out = append(out, d)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func ParseAllowlistStrict(data []byte) ([]string, error) {
 	seen := make(map[string]struct{})
 	sc := bufio.NewScanner(bytes.NewReader(data))
@@ -597,5 +626,8 @@ func loadHostSet(dataDir string) (*HostSet, error) {
 		return nil, err
 	}
 	allow, _ := os.ReadFile(filepath.Join(dataDir, "allowlist.txt"))
-	return NewHostSet(ParseHostsData(hosts), ParseAllowlistData(allow)), nil
+	generatedAllow, _ := os.ReadFile(filepath.Join(dataDir, allowGeneratedFileName))
+	allowDomains := ParseAllowlistData(allow)
+	allowDomains = append(allowDomains, ParseAllowlistData(generatedAllow)...)
+	return NewHostSet(ParseHostsData(hosts), allowDomains), nil
 }

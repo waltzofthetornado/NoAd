@@ -28,6 +28,7 @@ import java.util.Locale;
 public class SubscriptionEditActivity extends Activity {
     private EditText nameEdit;
     private EditText urlsEdit;
+    private MaterialSwitch allowSwitch;
     private MaterialSwitch enabledSwitch;
     private TextView saveButton;
 
@@ -41,6 +42,7 @@ public class SubscriptionEditActivity extends Activity {
 
     private String initialName = "";
     private String initialUrls = "";
+    private String initialCategory = SubscriptionCategories.BLOCK;
     private boolean initialEnabled = true;
 
     @Override
@@ -82,12 +84,15 @@ public class SubscriptionEditActivity extends Activity {
                     }
                 }
                 initialUrls = sb.toString();
+                initialCategory = SubscriptionCategories.normalize(item.optString("category", ""));
                 initialEnabled = item.optBoolean("enabled", true);
                 isNew = false;
             } catch (Exception e) {
                 initError = true;
                 initErrorMessage = "无法读取规则集：" + e.getMessage();
             }
+        } else {
+            initialCategory = SubscriptionCategories.normalize(getIntent().getStringExtra("category"));
         }
     }
 
@@ -134,6 +139,23 @@ public class SubscriptionEditActivity extends Activity {
         ulp.topMargin = Ui.dp(this, 10);
         content.addView(urlsEdit, ulp);
 
+        addFieldHeader(content, "规则类型",
+                "拦截规则用于屏蔽匹配域名；放行规则优先级更高，用于解除误拦截。两类规则分别缓存、分别导入。");
+        LinearLayout categoryCard = Ui.card(this);
+        LinearLayout.LayoutParams cclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cclp.topMargin = Ui.dp(this, 10);
+        categoryCard.setLayoutParams(cclp);
+        allowSwitch = new MaterialSwitch(this);
+        allowSwitch.setChecked(SubscriptionCategories.ALLOW.equals(initialCategory), false);
+        allowSwitch.setContentDescription("作为放行规则（白名单）");
+        View categoryRow = Ui.row(this, 0, 0, "放行规则（白名单）",
+                "关闭为拦截规则（黑名单）；开启为放行规则，放行规则优先级更高。",
+                allowSwitch, false, true,
+                v -> allowSwitch.setChecked(!allowSwitch.isChecked(), true));
+        Ui.addRow(categoryCard, categoryRow, true);
+        content.addView(categoryCard);
+
         LinearLayout statusCard = Ui.card(this);
         LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -143,7 +165,7 @@ public class SubscriptionEditActivity extends Activity {
         enabledSwitch.setChecked(initialEnabled, false);
         enabledSwitch.setContentDescription("启用规则集开关");
         View statusRow = Ui.row(this, 0, 0, "启用规则集",
-                "停用后立即从 Hosts 移除对应规则，本地缓存会保留",
+                "停用后立即从规则中移除，本地缓存会保留",
                 enabledSwitch, false, true,
                 v -> enabledSwitch.setChecked(!enabledSwitch.isChecked(), true));
         Ui.addRow(statusCard, statusRow, true);
@@ -176,7 +198,7 @@ public class SubscriptionEditActivity extends Activity {
         }
 
         TextView footer = Ui.text(this,
-                "删除或停用后，对应规则会立即从 Hosts 移除；新增或更换地址后，请点击「立即更新 Hosts 规则」下载规则。",
+                "删除或停用后，规则会立即重新生效；新增或更换地址后，请点击「立即更新全部规则」下载规则。",
                 12f, R.color.tertiary, Ui.regular(this));
         footer.setGravity(Gravity.CENTER);
         footer.setLineSpacing(Ui.dp(this, 2f), 1f);
@@ -247,8 +269,10 @@ public class SubscriptionEditActivity extends Activity {
 
     private boolean isDirty() {
         if (!loaded) return false;
+        boolean initialAllow = SubscriptionCategories.ALLOW.equals(initialCategory);
         return !text(nameEdit).equals(initialName)
                 || !text(urlsEdit).equals(initialUrls)
+                || allowSwitch.isChecked() != initialAllow
                 || enabledSwitch.isChecked() != initialEnabled;
     }
 
@@ -303,6 +327,8 @@ public class SubscriptionEditActivity extends Activity {
             for (String u : urls) urlArray.put(u);
             item.put("name", name);
             item.put("urls", urlArray);
+            item.put("category", allowSwitch.isChecked()
+                    ? SubscriptionCategories.ALLOW : SubscriptionCategories.BLOCK);
             item.put("enabled", enabledSwitch.isChecked());
         } catch (Exception e) {
             MaterialDialog.showAlert(this, "无法保存", "构建订阅数据失败：" + e.getMessage(), "好", null);
@@ -356,13 +382,13 @@ public class SubscriptionEditActivity extends Activity {
         String name = text(nameEdit).trim();
         if (name.isEmpty()) name = "未命名规则集";
         MaterialDialog.showConfirm(this, "删除规则集？",
-                "“" + name + "”将从订阅列表中移除，并立即从已挂载的 Hosts 规则中删除对应域名。",
+                "“" + name + "”将从订阅列表中移除，并立即重新生成已挂载的规则。",
                 "删除", "取消", true, this::deleteSubscription);
     }
 
     private void deleteSubscription() {
         if (saving || isNew || index < 0) return;
-        beginSave("正在删除并同步 Hosts…");
+        beginSave("正在删除并同步规则…");
         NoadModule.fetchSubscriptions((json, error) -> {
             if (isFinishing() || isDestroyed()) return;
             if (error != null || json == null || !json.optBoolean("ok", false)) {

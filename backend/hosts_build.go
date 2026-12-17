@@ -12,17 +12,19 @@ import (
 )
 
 const (
-	hostsFileName       = "hosts"
-	hostsBaseFileName   = "hosts.base"
-	hostsRemoteFileName = "hosts.remote"
-	hostsCleanFileName  = "hosts.clean"
-	customHostsFileName = "custom-hosts.txt"
-	allowlistFileName   = "allowlist.txt"
-	urlRulesFileName    = "url-rules.txt"
-	bypassFileName      = "https-bypass.txt"
-	sourcesFileName     = "sources.txt"
-	cleanupSkipFileName = "cleanup-skip.txt"
-	hostsMetaFileName   = "hosts.json"
+	hostsFileName          = "hosts"
+	hostsBaseFileName      = "hosts.base"
+	hostsRemoteFileName    = "hosts.remote"
+	hostsCleanFileName     = "hosts.clean"
+	customHostsFileName    = "custom-hosts.txt"
+	allowlistFileName      = "allowlist.txt"
+	allowGeneratedFileName = "allowlist.generated.txt"
+	urlRulesFileName       = "url-rules.txt"
+	bypassFileName         = "https-bypass.txt"
+	sourcesFileName        = "sources.txt"
+	sourcesAllowFileName   = "sources-allow.txt"
+	cleanupSkipFileName    = "cleanup-skip.txt"
+	hostsMetaFileName      = "hosts.json"
 )
 
 type HostsMeta struct {
@@ -87,48 +89,68 @@ const sourceFetchTimeout = 90 * time.Second
 // must hold state/hosts.lock.
 func refreshSourceCachesLocked(ctx context.Context, dataDir string) (HostsBuildResult, error) {
 	result := HostsBuildResult{Fetched: true}
-	groups, err := readSourceGroups(dataDir)
+	blockGroups, err := readSourceGroups(dataDir)
 	if err != nil {
 		return result, fmt.Errorf("无法读取 sources.txt: %w", err)
 	}
-	if len(groups) == 0 {
-		return result, fmt.Errorf("sources.txt 中没有启用的规则源")
+	allowGroups, allowErr := readAllowSourceGroups(dataDir)
+	if allowErr != nil && !os.IsNotExist(allowErr) {
+		return result, fmt.Errorf("无法读取 sources-allow.txt: %w", allowErr)
 	}
-	result.SourcesTotal = len(groups)
+	if allowErr != nil {
+		allowGroups = nil
+	}
+	if len(blockGroups) == 0 && len(allowGroups) == 0 {
+		return result, fmt.Errorf("没有启用的规则源")
+	}
+	result.SourcesTotal = len(blockGroups) + len(allowGroups)
 	client := newRuleHTTPClient(dataDir)
 	var failed []string
 
-	for _, group := range groups {
-		label := strings.Join(group, " | ")
-		var data []byte
-		var lastErr error
-		for _, u := range group {
-			reqCtx, cancel := context.WithTimeout(ctx, sourceFetchTimeout)
-			data, lastErr = downloadURL(reqCtx, client, u)
-			cancel()
-			if lastErr == nil {
-				break
+	tasks := []struct {
+		category string
+		groups   [][]string
+		parse    func([]byte) []string
+	}{
+		{category: subscriptionCategoryBlock, groups: blockGroups, parse: ParseHostsData},
+		{category: subscriptionCategoryAllow, groups: allowGroups, parse: ParseAllowSourceData},
+	}
+	for _, task := range tasks {
+		for _, group := range task.groups {
+			label := strings.Join(group, " | ")
+			if task.category == subscriptionCategoryAllow {
+				label = "放行规则集: " + label
 			}
-			if ctx.Err() != nil {
-				break
+			var data []byte
+			var lastErr error
+			for _, u := range group {
+				reqCtx, cancel := context.WithTimeout(ctx, sourceFetchTimeout)
+				data, lastErr = downloadURL(reqCtx, client, u)
+				cancel()
+				if lastErr == nil {
+					break
+				}
+				if ctx.Err() != nil {
+					break
+				}
 			}
+			if lastErr != nil {
+				failed = append(failed, label+": "+lastErr.Error())
+				appendLog(dataDir, "hosts.log", "source failed: %s: %v", label, lastErr)
+				continue
+			}
+			domains := task.parse(data)
+			if len(domains) == 0 {
+				failed = append(failed, label+": 未解析到有效域名")
+				appendLog(dataDir, "hosts.log", "source failed: %s: 未解析到有效域名", label)
+				continue
+			}
+			if err := writeSourceCacheDomainsForCategory(dataDir, task.category, group, domains); err != nil {
+				return result, fmt.Errorf("写入规则集缓存失败: %w", err)
+			}
+			result.SourcesOK++
+			appendLog(dataDir, "hosts.log", "source ok: %s (%d domains)", label, len(domains))
 		}
-		if lastErr != nil {
-			failed = append(failed, label+": "+lastErr.Error())
-			appendLog(dataDir, "hosts.log", "source failed: %s: %v", label, lastErr)
-			continue
-		}
-		domains := ParseHostsData(data)
-		if len(domains) == 0 {
-			failed = append(failed, label+": 未解析到有效域名")
-			appendLog(dataDir, "hosts.log", "source failed: %s: 未解析到有效域名", label)
-			continue
-		}
-		if err := writeSourceCacheDomains(dataDir, group, domains); err != nil {
-			return result, fmt.Errorf("写入规则集缓存失败: %w", err)
-		}
-		result.SourcesOK++
-		appendLog(dataDir, "hosts.log", "source ok: %s (%d domains)", label, len(domains))
 	}
 	result.SourcesFailed = result.SourcesTotal - result.SourcesOK
 	result.FailedSources = failed
@@ -163,6 +185,7 @@ func buildHostsLocked(dataDir string, fetch bool) (HostsBuildResult, error) {
 	allowDomains := loadAllowlistFile(dataFile(dataDir, allowlistFileName))
 	oldRemote := loadDomainsFile(dataFile(dataDir, hostsRemoteFileName))
 	remoteDomains := oldRemote
+	var remoteAllowDomains []string
 	lastUpdate := oldMeta.LastUpdateUnix
 
 	if fetch {
@@ -183,6 +206,17 @@ func buildHostsLocked(dataDir string, fetch bool) (HostsBuildResult, error) {
 		}
 		var missing int
 		remoteDomains, missing = loadRemoteFromSourceCaches(dataDir, groups)
+		allowGroups, allowErr := readAllowSourceGroups(dataDir)
+		if allowErr != nil && !os.IsNotExist(allowErr) {
+			return result, fmt.Errorf("无法读取 sources-allow.txt: %w", allowErr)
+		}
+		if allowErr != nil {
+			allowGroups = nil
+		}
+		var missingAllow int
+		remoteAllowDomains, missingAllow = loadRemoteFromSourceCachesForCategory(
+			dataDir, subscriptionCategoryAllow, allowGroups)
+		missing += missingAllow
 		if missing > 0 {
 			appendLog(dataDir, "hosts.log", "有 %d 个规则集没有可用缓存，其规则将在下次更新时补充", missing)
 		}
@@ -196,20 +230,31 @@ func buildHostsLocked(dataDir string, fetch bool) (HostsBuildResult, error) {
 		}
 	} else if sourceCacheReady(dataDir) {
 		groups, err := readSourceGroups(dataDir)
+		var missing int
 		if err != nil {
 			// sources.txt can only disappear due to manual tampering. Keep the
 			// current merged remote snapshot rather than silently dropping every
 			// external block rule.
 			appendLog(dataDir, "hosts.log", "读取 sources.txt 失败，保留当前远程规则: %v", err)
 		} else {
-			var missing int
 			remoteDomains, missing = loadRemoteFromSourceCaches(dataDir, groups)
-			if missing > 0 {
-				appendLog(dataDir, "hosts.log", "有 %d 个规则集没有可用缓存", missing)
-			}
 			if err := atomicWrite(dataFile(dataDir, hostsRemoteFileName), renderHostsFile(remoteDomains), 0644); err != nil {
 				return result, fmt.Errorf("写入远程规则缓存失败: %w", err)
 			}
+		}
+		allowGroups, allowErr := readAllowSourceGroups(dataDir)
+		if allowErr != nil {
+			if !os.IsNotExist(allowErr) {
+				appendLog(dataDir, "hosts.log", "读取 sources-allow.txt 失败: %v", allowErr)
+			}
+			allowGroups = nil
+		}
+		var missingAllow int
+		remoteAllowDomains, missingAllow = loadRemoteFromSourceCachesForCategory(
+			dataDir, subscriptionCategoryAllow, allowGroups)
+		missing += missingAllow
+		if missing > 0 {
+			appendLog(dataDir, "hosts.log", "有 %d 个规则集没有可用缓存", missing)
 		}
 	}
 
@@ -217,14 +262,15 @@ func buildHostsLocked(dataDir string, fetch bool) (HostsBuildResult, error) {
 		// The bundled base list is treated as a fresh snapshot on first use.
 		lastUpdate = now.Unix()
 	}
-	allowSet := make(map[string]struct{}, len(allowDomains))
-	for _, d := range allowDomains {
-		allowSet[d] = struct{}{}
+	allowDomains = append(allowDomains, remoteAllowDomains...)
+	allowLookup := makeDomainSet(allowDomains)
+	if err := atomicWrite(dataFile(dataDir, allowGeneratedFileName), renderAllowlistFile(remoteAllowDomains), 0600); err != nil {
+		return result, fmt.Errorf("写入放行规则文件失败: %w", err)
 	}
 	allSet := make(map[string]struct{}, len(baseDomains)+len(remoteDomains)+len(customDomains)+16)
 	for _, list := range [][]string{baseDomains, remoteDomains, customDomains} {
 		for _, d := range list {
-			if _, allowed := allowSet[d]; allowed {
+			if _, allowed := allowLookup.MatchSuffix(d); allowed {
 				continue
 			}
 			allSet[d] = struct{}{}
@@ -253,7 +299,7 @@ func buildHostsLocked(dataDir string, fetch bool) (HostsBuildResult, error) {
 		BaseCount:      len(baseDomains),
 		RemoteCount:    len(remoteDomains),
 		CustomCount:    len(customDomains),
-		AllowCount:     len(allowDomains),
+		AllowCount:     len(allowLookup),
 	}
 	if fetch {
 		meta.SourcesTotal = result.SourcesTotal
@@ -274,14 +320,14 @@ func buildHostsLocked(dataDir string, fetch bool) (HostsBuildResult, error) {
 	result.BaseDomains = len(baseDomains)
 	result.RemoteDomains = len(remoteDomains)
 	result.CustomDomains = len(customDomains)
-	result.AllowDomains = len(allowDomains)
+	result.AllowDomains = len(allowLookup)
 	result.LastUpdateUnix = lastUpdate
 	result.GeneratedAtUnix = now.Unix()
 	result.SourcesTotal = meta.SourcesTotal
 	result.SourcesOK = meta.SourcesOK
 	result.SourcesFailed = meta.SourcesFailed
 	result.FailedSources = meta.FailedSources
-	appendLog(dataDir, "hosts.log", "hosts built: %d domains (base=%d remote=%d custom=%d allow=%d, fetched=%v)", len(domains), len(baseDomains), len(remoteDomains), len(customDomains), len(allowDomains), fetch)
+	appendLog(dataDir, "hosts.log", "hosts built: %d domains (base=%d remote=%d custom=%d allow=%d, fetched=%v)", len(domains), len(baseDomains), len(remoteDomains), len(customDomains), len(allowLookup), fetch)
 	return result, nil
 }
 
@@ -307,6 +353,16 @@ func renderHostsFile(domains []string) []byte {
 	b.WriteString("::1 localhost\n")
 	for _, d := range domains {
 		b.WriteString("0.0.0.0 ")
+		b.WriteString(d)
+		b.WriteByte('\n')
+	}
+	return []byte(b.String())
+}
+
+func renderAllowlistFile(domains []string) []byte {
+	var b strings.Builder
+	b.WriteString("# NoAd generated allow list — from enabled external allow rule sets. Do not edit directly.\n")
+	for _, d := range domains {
 		b.WriteString(d)
 		b.WriteByte('\n')
 	}

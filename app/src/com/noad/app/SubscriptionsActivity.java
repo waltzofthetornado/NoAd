@@ -21,7 +21,9 @@ public class SubscriptionsActivity extends Activity {
     private static final int MAX_SUBSCRIPTIONS = 64;
 
     private LinearLayout content;
-    private TextView addButton;
+    private TextView blockImportButton;
+    private TextView allowImportButton;
+    private TextView updateRulesButton;
     private Dialog activeProgress;
 
     private JSONArray subscriptions = new JSONArray();
@@ -58,10 +60,6 @@ public class SubscriptionsActivity extends Activity {
         outer.setBackgroundColor(Ui.color(this, R.color.bg));
 
         LinearLayout topBar = Ui.topBar(this, "规则集订阅", true);
-        addButton = Ui.textButton(this, "添加", v -> {
-            if (!busy) openEditor(-1);
-        });
-        topBar.addView(addButton);
         outer.addView(topBar);
 
         ScrollView scroll = new ScrollView(this);
@@ -81,10 +79,15 @@ public class SubscriptionsActivity extends Activity {
 
     private void setBusy(boolean value) {
         busy = value;
-        if (addButton != null) {
-            addButton.setEnabled(!busy);
-            addButton.setAlpha(busy ? 0.38f : 1f);
-        }
+        setButtonEnabled(blockImportButton, !busy);
+        setButtonEnabled(allowImportButton, !busy);
+        setButtonEnabled(updateRulesButton, !busy);
+    }
+
+    private static void setButtonEnabled(TextView button, boolean enabled) {
+        if (button == null) return;
+        button.setEnabled(enabled);
+        button.setAlpha(enabled ? 1f : 0.38f);
     }
 
     private void loadSubscriptions() {
@@ -117,8 +120,9 @@ public class SubscriptionsActivity extends Activity {
         content.removeAllViews();
 
         TextView note = Ui.text(this,
-                "外部规则集按规则集分别缓存；删除或停用后会立即从已挂载的 Hosts 中移除对应规则。"
-                        + "新增或更换订阅地址后，请点击下方按钮立即更新 Hosts 下载规则；更新失败时会保留上次缓存的远程规则。"
+                "外部规则集分为「拦截规则」（黑名单）和「放行规则」（白名单）两类，分别缓存、分别导入。"
+                        + "放行规则优先级更高，可用于解除误拦截。增删、停用或更换订阅地址后，请点击下方按钮立即更新全部规则；"
+                        + "更新失败时会保留上次缓存的旧规则。"
                         + "「常用规则集」由第三方公开维护，可一键添加，添加后仍可点击编辑镜像地址。",
                 12.5f, R.color.secondary, Ui.regular(this));
         note.setLineSpacing(Ui.dp(this, 2f), 1f);
@@ -128,54 +132,82 @@ public class SubscriptionsActivity extends Activity {
         nlp.bottomMargin = Ui.dp(this, 2);
         content.addView(note, nlp);
 
-        if (subscriptions.length() == 0) {
+        blockImportButton = null;
+        allowImportButton = null;
+        updateRulesButton = null;
+        renderCategory(SubscriptionCategories.BLOCK);
+        renderCategory(SubscriptionCategories.ALLOW);
+
+        updateRulesButton = Ui.filledButton(this, "立即更新全部规则", v -> updateHosts());
+        updateRulesButton.setEnabled(!busy);
+        updateRulesButton.setAlpha(busy ? 0.5f : 1f);
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ulp.topMargin = Ui.dp(this, 22);
+        content.addView(updateRulesButton, ulp);
+    }
+
+    private void renderCategory(String category) {
+        String label = SubscriptionCategories.label(category);
+        LinearLayout header = sectionHeader(label, v -> {
+            if (!busy) openEditor(-1, category);
+        });
+        content.addView(header);
+        TextView importButton = (TextView) header.getTag();
+        if (SubscriptionCategories.ALLOW.equals(category)) {
+            allowImportButton = importButton;
+        } else {
+            blockImportButton = importButton;
+        }
+        setButtonEnabled(importButton, !busy);
+
+        LinearLayout card = Ui.card(this);
+        boolean first = true;
+        for (int i = 0; i < subscriptions.length(); i++) {
+            final int index = i;
+            JSONObject item = subscriptions.optJSONObject(i);
+            if (item == null) continue;
+            if (!category.equals(itemCategory(item))) continue;
+            String name = item.optString("name", "").trim();
+            if (name.isEmpty()) name = "未命名规则集";
+            JSONArray urls = item.optJSONArray("urls");
+            int count = urls == null ? 0 : urls.length();
+            boolean enabled = item.optBoolean("enabled", true);
+            String subtitle = count + " 个订阅地址" + (enabled ? " · 点击编辑" : " · 已停用 · 点击编辑");
+
+            MaterialSwitch toggle = new MaterialSwitch(this);
+            toggle.setChecked(enabled, false);
+            toggle.setContentDescription(name + (enabled ? " 已启用" : " 已停用"));
+            toggle.setOnCheckedChangeListener((view, checked) -> toggleSubscription(index, checked));
+
+            View row = Ui.row(this, R.drawable.ic_globe, R.color.blue, name, subtitle,
+                    toggle, false, !busy, v -> openEditor(index, category));
+            Ui.addRow(card, row, first);
+            first = false;
+        }
+        if (first) {
             LinearLayout empty = Ui.card(this);
-            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            elp.topMargin = Ui.dp(this, 16);
-            empty.setLayoutParams(elp);
             TextView emptyText = Ui.text(this,
-                    "还没有外部规则集\n\n点击右上角「添加」创建订阅规则集，或从下方「常用规则集」一键添加。"
-                            + "启用后，在更新 Hosts 规则时会自动下载并合并。",
-                    14f, R.color.secondary, Ui.regular(this));
+                    SubscriptionCategories.ALLOW.equals(category)
+                            ? "还没有放行规则集\n\n点击本节右上角「导入」添加白名单规则集，或从下方「常用放行规则集」一键添加。"
+                            : "还没有拦截规则集\n\n点击本节右上角「导入」添加黑名单规则集，或从下方「常用拦截规则集」一键添加。",
+                    13.5f, R.color.secondary, Ui.regular(this));
             emptyText.setGravity(Gravity.CENTER);
             emptyText.setLineSpacing(Ui.dp(this, 3f), 1f);
-            emptyText.setPadding(Ui.dp(this, 20), Ui.dp(this, 28), Ui.dp(this, 20), Ui.dp(this, 28));
+            emptyText.setPadding(Ui.dp(this, 20), Ui.dp(this, 22), Ui.dp(this, 20), Ui.dp(this, 22));
             empty.addView(emptyText, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             content.addView(empty);
         } else {
-            content.addView(Ui.sectionLabel(this, "已订阅"));
-            LinearLayout card = Ui.card(this);
-            boolean first = true;
-            for (int i = 0; i < subscriptions.length(); i++) {
-                final int index = i;
-                JSONObject item = subscriptions.optJSONObject(i);
-                if (item == null) continue;
-                String name = item.optString("name", "").trim();
-                if (name.isEmpty()) name = "未命名规则集";
-                JSONArray urls = item.optJSONArray("urls");
-                int count = urls == null ? 0 : urls.length();
-                boolean enabled = item.optBoolean("enabled", true);
-                String subtitle = count + " 个订阅地址" + (enabled ? " · 点击编辑" : " · 已停用 · 点击编辑");
-
-                MaterialSwitch toggle = new MaterialSwitch(this);
-                toggle.setChecked(enabled, false);
-                toggle.setContentDescription(name + (enabled ? " 已启用" : " 已停用"));
-                toggle.setOnCheckedChangeListener((view, checked) -> toggleSubscription(index, checked));
-
-                View row = Ui.row(this, R.drawable.ic_globe, R.color.blue, name, subtitle,
-                        toggle, false, !busy, v -> openEditor(index));
-                Ui.addRow(card, row, first);
-                first = false;
-            }
             content.addView(card);
         }
 
-        content.addView(Ui.sectionLabel(this, "常用规则集"));
+        RulesetPresets.Preset[] presets = RulesetPresets.forCategory(category);
+        if (presets.length == 0) return;
+        content.addView(Ui.sectionLabel(this, "常用" + label + "集"));
         LinearLayout presetCard = Ui.card(this);
         boolean presetFirst = true;
-        for (final RulesetPresets.Preset preset : RulesetPresets.ALL) {
+        for (final RulesetPresets.Preset preset : presets) {
             boolean added = isPresetAdded(preset);
             TextView action = Ui.text(this, added ? "已添加" : "添加", 14f,
                     added ? R.color.tertiary : R.color.blue,
@@ -198,17 +230,35 @@ public class SubscriptionsActivity extends Activity {
             presetFirst = false;
         }
         content.addView(presetCard);
-
-        TextView updateButton = Ui.filledButton(this, "立即更新 Hosts 规则", v -> updateHosts());
-        updateButton.setEnabled(!busy);
-        updateButton.setAlpha(busy ? 0.5f : 1f);
-        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ulp.topMargin = Ui.dp(this, 22);
-        content.addView(updateButton, ulp);
     }
 
-    private void openEditor(int index) {
+    private LinearLayout sectionHeader(String title, View.OnClickListener importClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.topMargin = Ui.dp(this, 18);
+        hlp.bottomMargin = Ui.dp(this, 6);
+        row.setLayoutParams(hlp);
+        row.setPadding(Ui.dp(this, 4), 0, 0, 0);
+
+        TextView titleView = Ui.text(this, title, 13f, R.color.blue, Ui.medium(this));
+        titleView.setLetterSpacing(0.05f);
+        row.addView(titleView, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView action = Ui.textButton(this, "导入", importClick);
+        action.setMinHeight(Ui.dp(this, 34));
+        action.setMinWidth(Ui.dp(this, 48));
+        action.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        action.setContentDescription("导入" + title);
+        row.addView(action);
+        row.setTag(action);
+        return row;
+    }
+
+    private void openEditor(int index, String category) {
         if (busy) return;
         Intent intent = new Intent(this, SubscriptionEditActivity.class);
         if (index >= 0) {
@@ -216,6 +266,8 @@ public class SubscriptionsActivity extends Activity {
             if (item == null) return;
             intent.putExtra("index", index);
             intent.putExtra("item", item.toString());
+        } else if (category != null) {
+            intent.putExtra("category", SubscriptionCategories.normalize(category));
         }
         startActivity(intent);
     }
@@ -269,6 +321,7 @@ public class SubscriptionsActivity extends Activity {
         try {
             JSONObject item = new JSONObject();
             item.put("name", preset.name);
+            item.put("category", preset.category);
             JSONArray urls = new JSONArray();
             for (String url : preset.urls) {
                 urls.put(url);
@@ -310,6 +363,7 @@ public class SubscriptionsActivity extends Activity {
         for (int i = 0; i < list.length(); i++) {
             JSONObject item = list.optJSONObject(i);
             if (item == null) continue;
+            if (!preset.category.equals(itemCategory(item))) continue;
             if (preset.name.equalsIgnoreCase(item.optString("name", "").trim())) return true;
             JSONArray urls = item.optJSONArray("urls");
             if (urls == null) continue;
@@ -322,6 +376,10 @@ public class SubscriptionsActivity extends Activity {
             }
         }
         return false;
+    }
+
+    private static String itemCategory(JSONObject item) {
+        return SubscriptionCategories.normalize(item.optString("category", ""));
     }
 
     private JSONArray copySubscriptions() {
@@ -351,7 +409,7 @@ public class SubscriptionsActivity extends Activity {
                 title = "规则更新完成";
                 int domains = json.optInt("domains", 0);
                 int failed = json.optInt("sources_failed", 0);
-                msg = "共 " + domains + " 个域名。";
+                msg = "共 " + domains + " 个已生效拦截域名。";
                 if (failed > 0) {
                     msg += "\n有 " + failed + " 个规则源暂时不可用，已保留缓存中的旧规则。";
                     JSONArray failures = json.optJSONArray("failed_sources");

@@ -305,7 +305,15 @@ func upstreamEndpoint(up string) string {
 }
 
 func readSourceGroups(dataDir string) ([][]string, error) {
-	b, err := os.ReadFile(filepath.Join(dataDir, "sources.txt"))
+	return readSourceGroupsFile(dataDir, sourcesFileName)
+}
+
+func readAllowSourceGroups(dataDir string) ([][]string, error) {
+	return readSourceGroupsFile(dataDir, sourcesAllowFileName)
+}
+
+func readSourceGroupsFile(dataDir, fileName string) ([][]string, error) {
+	b, err := os.ReadFile(filepath.Join(dataDir, fileName))
 	if err != nil {
 		return nil, err
 	}
