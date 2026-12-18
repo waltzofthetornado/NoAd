@@ -11,10 +11,21 @@ import (
 )
 
 const (
-	defaultLogTailLines = 300
-	maxLogTailLines     = 2000
-	maxLogReadBytes     = 256 * 1024
+	defaultLogTailLines   = 300
+	defaultBundleLogLines = 400
+	maxLogTailLines       = 2000
+	maxLogReadBytes       = 256 * 1024
 )
+
+var bundleLogOrder = []string{
+	"daemon.log",
+	"hosts.log",
+	"mount.log",
+	"apk-install.log",
+	"init.log",
+	"ca-init.log",
+	"hosts-build.log",
+}
 
 // LogFileInfo is one entry returned by `noad logs list`.
 type LogFileInfo struct {
@@ -150,9 +161,54 @@ func tailLogFile(dataDir, name string, maxLines int) (LogTail, error) {
 	return out, nil
 }
 
+// bundleLogFiles returns the logs shown in the app's aggregated application
+// log: all module logs except the standalone rule-match and cleanup logs.
+func bundleLogFiles(dataDir string, maxLines int) ([]LogTail, error) {
+	files, err := listLogFiles(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	present := make(map[string]bool, len(files))
+	for _, info := range files {
+		name := info.Name
+		if !strings.HasSuffix(name, ".log") || name == ruleLogFileName || name == "clean.log" {
+			continue
+		}
+		present[name] = true
+	}
+	ordered := make([]string, 0, len(present))
+	seen := make(map[string]bool, len(present))
+	for _, name := range bundleLogOrder {
+		if present[name] {
+			ordered = append(ordered, name)
+			seen[name] = true
+		}
+	}
+	for _, info := range files {
+		name := info.Name
+		if present[name] && !seen[name] {
+			ordered = append(ordered, name)
+			seen[name] = true
+		}
+	}
+	out := make([]LogTail, 0, len(ordered))
+	for _, name := range ordered {
+		tail, err := tailLogFile(dataDir, name, maxLines)
+		if err != nil {
+			out = append(out, LogTail{File: name, Error: err.Error()})
+			continue
+		}
+		if tail.Missing || tail.Lines == 0 {
+			continue
+		}
+		out = append(out, tail)
+	}
+	return out, nil
+}
+
 func cmdLogs(args []string) int {
 	if len(args) == 0 {
-		printJSON(map[string]any{"ok": false, "error": "usage: logs list | logs tail --file NAME [--lines N]"})
+		printJSON(map[string]any{"ok": false, "error": "usage: logs list | logs tail --file NAME [--lines N] | logs bundle [--lines N]"})
 		return 1
 	}
 	dd := envDataDir()
@@ -184,6 +240,21 @@ func cmdLogs(args []string) int {
 			return 1
 		}
 		printJSON(tail)
+		return 0
+	case "bundle":
+		fs := flag.NewFlagSet("logs bundle", flag.ContinueOnError)
+		fs.SetOutput(os.Stderr)
+		lines := fs.Int("lines", defaultBundleLogLines, "maximum trailing lines per bundled log file")
+		if err := fs.Parse(args[1:]); err != nil {
+			printJSON(map[string]any{"ok": false, "error": err.Error()})
+			return 1
+		}
+		files, err := bundleLogFiles(dd, *lines)
+		if err != nil {
+			printJSON(map[string]any{"ok": false, "error": err.Error()})
+			return 1
+		}
+		printJSON(map[string]any{"ok": true, "files": files})
 		return 0
 	default:
 		printJSON(map[string]any{"ok": false, "error": "unknown logs action " + args[0]})

@@ -86,3 +86,49 @@ func TestTailLogRejectsSymlink(t *testing.T) {
 		t.Fatal("symlink log file must be rejected")
 	}
 }
+
+func TestBundleLogFilesOrdersAndFilters(t *testing.T) {
+	dir := t.TempDir()
+	logDir := filepath.Join(dir, "log")
+	if err := os.MkdirAll(logDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"daemon.log":       "d1\nd2\nd3\n",
+		"hosts.log":        "h1\nh2\n",
+		"mount.log":        "m1\n",
+		"apk-install.log":  "apk1\n",
+		"init.log":         "i1\n",
+		"ca-init.log":      "ca1\n",
+		"hosts-build.log":  "hb1\n",
+		"install.log":      "inst1\n",
+		"clean.log":        "clean\n",
+		"rule-matches.log": "rule\n",
+		"daemon.log.old":   "old\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(logDir, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tails, err := bundleLogFiles(dir, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"daemon.log", "hosts.log", "mount.log", "apk-install.log",
+		"init.log", "ca-init.log", "hosts-build.log", "install.log",
+	}
+	if len(tails) != len(want) {
+		t.Fatalf("unexpected bundle length %d: %+v", len(tails), tails)
+	}
+	for i, name := range want {
+		if tails[i].File != name {
+			t.Fatalf("bundle[%d] = %q, want %q", i, tails[i].File, name)
+		}
+	}
+	if tails[0].Content != "d2\nd3" || tails[0].Lines != 2 || !tails[0].Truncated {
+		t.Fatalf("unexpected daemon tail: %+v", tails[0])
+	}
+}

@@ -98,6 +98,9 @@ case "$1" in
     [ "$#" -eq 2 ] || fail "usage: logs-get FILE"
     exec "$BIN" logs tail --file "$2" --lines 2000
     ;;
+  logs-bundle)
+    exec "$BIN" logs bundle --lines 400
+    ;;
   version)
     exec "$BIN" version
     ;;

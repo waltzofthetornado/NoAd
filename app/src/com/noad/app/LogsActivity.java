@@ -1,6 +1,7 @@
 package com.noad.app;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -23,12 +24,16 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
-/** Read-only viewer for daemon, hosts, mount, install and application logs. */
+/** Viewer for rule decisions, cleanup logs, and aggregated app/module logs. */
 public class LogsActivity extends Activity {
     private static final int DISPLAY_LINES = 2000;
+    private static final int APP_BUNDLE_LINES = 1000;
 
     private static final class Tab {
         final String label;
@@ -43,14 +48,9 @@ public class LogsActivity extends Activity {
     }
 
     private static final Tab[] TABS = new Tab[]{
-            new Tab("后台", "daemon.log", "后台守护进程日志"),
-            new Tab("规则", "hosts.log", "Hosts 规则构建日志"),
-            new Tab("命中", "rule-matches.log", "规则命中与未命中日志"),
-            new Tab("挂载", "mount.log", "Hosts 挂载日志"),
-            new Tab("安装", "apk-install.log", "内置应用安装日志"),
+            new Tab("规则", "rule-matches.log", "规则命中与未命中日志"),
             new Tab("清理", "clean.log", "广告缓存清理日志"),
-            new Tab("初始化", "init.log", "模块初始化日志"),
-            new Tab("应用", null, "NoAd 应用日志")
+            new Tab("应用", null, "应用与模块日志")
     };
 
     private TextView[] tabViews;
@@ -59,11 +59,18 @@ public class LogsActivity extends Activity {
 
     private TextView fileLabel;
     private TextView copyButton;
+    private TextView noteView;
     private TextView logView;
     private ScrollView logScroll;
     private EditText searchInput;
     private TextView searchCount;
     private TextView clearSearch;
+    private LinearLayout quickAddBar;
+    private EditText quickAddInput;
+    private TextView quickAllowButton;
+    private TextView quickBlockButton;
+    private Dialog quickProgress;
+    private boolean ruleSaving;
     private String rawLog = "";
     private String emptyLogText = "";
 
@@ -76,6 +83,12 @@ public class LogsActivity extends Activity {
         selectTab(0, true);
     }
 
+    @Override
+    protected void onDestroy() {
+        dismissQuickProgress();
+        super.onDestroy();
+    }
+
     private void buildUi() {
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
@@ -86,11 +99,11 @@ public class LogsActivity extends Activity {
         topBar.addView(refresh);
         outer.addView(topBar);
 
-        TextView note = Ui.text(this,
-                "最多显示最近 " + DISPLAY_LINES + " 行，可在下方搜索。日志可能包含域名与应用包名，复制或分享前请检查。",
+        noteView = Ui.text(this,
+                "",
                 12f, R.color.secondary, Ui.regular(this));
-        note.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20), Ui.dp(this, 2));
-        outer.addView(note, new LinearLayout.LayoutParams(
+        noteView.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20), Ui.dp(this, 2));
+        outer.addView(noteView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
@@ -119,6 +132,45 @@ public class LogsActivity extends Activity {
         }
         outer.addView(tabsScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        quickAddBar = new LinearLayout(this);
+        quickAddBar.setOrientation(LinearLayout.HORIZONTAL);
+        quickAddBar.setGravity(Gravity.CENTER_VERTICAL);
+        quickAddBar.setBackground(Ui.rounded(this, Ui.color(this, R.color.fill), 10));
+        quickAddBar.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 4), 0);
+
+        quickAddInput = new EditText(this);
+        quickAddInput.setHint("输入域名，快捷添加规则");
+        quickAddInput.setSingleLine(true);
+        quickAddInput.setTextSize(14f);
+        quickAddInput.setTextColor(Ui.color(this, R.color.label));
+        quickAddInput.setHintTextColor(Ui.color(this, R.color.tertiary));
+        quickAddInput.setBackground(null);
+        quickAddInput.setPadding(0, 0, 0, 0);
+        quickAddInput.setGravity(Gravity.CENTER_VERTICAL);
+        quickAddInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        quickAddInput.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_URI);
+        quickAddInput.setTypeface(Ui.regular(this));
+        quickAddInput.setContentDescription("快捷添加的域名");
+        quickAddBar.addView(quickAddInput, new LinearLayout.LayoutParams(
+                0, Ui.dp(this, 42), 1f));
+
+        quickAllowButton = Ui.textButton(this, "放行规则", v -> quickAddRule(true));
+        quickAllowButton.setContentDescription("快捷添加放行规则");
+        quickAddBar.addView(quickAllowButton);
+
+        quickBlockButton = Ui.textButton(this, "拦截规则", v -> quickAddRule(false));
+        quickBlockButton.setContentDescription("快捷添加拦截规则");
+        quickAddBar.addView(quickBlockButton);
+
+        LinearLayout.LayoutParams quickLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        quickLp.leftMargin = Ui.dp(this, 16);
+        quickLp.rightMargin = Ui.dp(this, 16);
+        quickLp.topMargin = Ui.dp(this, 6);
+        outer.addView(quickAddBar, quickLp);
+        quickAddBar.setVisibility(View.GONE);
 
         LinearLayout searchBox = new LinearLayout(this);
         searchBox.setOrientation(LinearLayout.HORIZONTAL);
@@ -239,20 +291,37 @@ public class LogsActivity extends Activity {
                     ? Ui.rounded(this, Ui.color(this, R.color.blue), 9)
                     : Ui.rounded(this, Ui.color(this, R.color.fill), 9));
         }
+        if (quickAddBar != null) {
+            quickAddBar.setVisibility(activeTab == 0 ? View.VISIBLE : View.GONE);
+        }
+        updateNote();
         if (reload) loadCurrent();
+    }
+
+    private void updateNote() {
+        if (noteView == null) return;
+        if (activeTab == 0) {
+            noteView.setText("最多显示最近 " + DISPLAY_LINES
+                    + " 行；可在下方搜索，也可在规则页快捷添加放行或拦截规则。"
+                    + "日志可能包含域名与应用包名，复制或分享前请检查。");
+        } else if (activeTab == 1) {
+            noteView.setText("最多显示最近 " + DISPLAY_LINES
+                    + " 行，可在下方搜索。日志可能包含域名与应用包名，复制或分享前请检查。");
+        } else {
+            noteView.setText("汇总显示应用日志与模块日志的最新片段。"
+                    + "日志可能包含域名与应用包名，复制或分享前请检查。");
+        }
     }
 
     private void loadCurrent() {
         final Tab tab = TABS[activeTab];
         final int token = ++requestSeq;
-        fileLabel.setText(tab.title + (tab.file == null ? " · app.log" : " · " + tab.file));
+        fileLabel.setText(tab.title + (tab.file == null ? " · 汇总" : " · " + tab.file));
         copyButton.setEnabled(false);
         copyButton.setAlpha(0.35f);
         logView.setText("正在读取…");
         if (tab.file == null) {
-            String text = AppLog.readTail(DISPLAY_LINES);
-            if (token != requestSeq) return;
-            showContent(text, "暂无应用日志。");
+            loadApplicationBundle(token);
             return;
         }
         NoadModule.fetchLog(tab.file, (json, error) -> {
@@ -274,6 +343,266 @@ public class LogsActivity extends Activity {
             }
             showContent(json.optString("content", ""), "暂无日志。");
         });
+    }
+
+    private void loadApplicationBundle(final int token) {
+        NoadModule.fetchLogBundle((json, error) -> {
+            if (isFinishing() || isDestroyed() || token != requestSeq) return;
+            StringBuilder content = new StringBuilder();
+            if (error != null) {
+                AppLog.w("logs", "读取模块日志失败：" + error);
+                appendSection(content, "模块日志", "读取失败：" + error);
+            } else if (json == null || !json.optBoolean("ok", false)) {
+                String message = json != null ? json.optString("error", "未知错误") : "未知错误";
+                AppLog.w("logs", "读取模块日志失败：" + message);
+                appendSection(content, "模块日志", "读取失败：" + message);
+            } else {
+                JSONArray files = json.optJSONArray("files");
+                if (files != null) {
+                    for (int i = 0; i < files.length(); i++) {
+                        JSONObject entry = files.optJSONObject(i);
+                        if (entry == null) continue;
+                        String file = entry.optString("file", "");
+                        String body = entry.optString("content", "");
+                        String errorText = entry.optString("error", "");
+                        if (!errorText.isEmpty()) {
+                            appendSection(content,
+                                    bundleTitle(file) + " · " + file,
+                                    "读取失败：" + errorText);
+                            continue;
+                        }
+                        if (body.trim().isEmpty()) continue;
+                        appendSection(content,
+                                bundleTitle(file) + " · " + file,
+                                body);
+                    }
+                }
+            }
+            String appLog = AppLog.readTail(APP_BUNDLE_LINES);
+            if (appLog != null && !appLog.trim().isEmpty()) {
+                appendSection(content, "NoAd 应用 · app.log", appLog);
+            }
+            showContent(content.toString(), "暂无应用或模块日志。");
+        });
+    }
+
+    private static void appendSection(StringBuilder target, String title, String body) {
+        if (target.length() > 0) target.append("\n\n");
+        target.append("========== ").append(title).append(" ==========\n");
+        target.append(body == null ? "" : body.trim());
+    }
+
+    private static String bundleTitle(String file) {
+        switch (file) {
+            case "daemon.log":
+                return "守护进程 / 功能启动";
+            case "hosts.log":
+                return "Hosts 规则更新";
+            case "mount.log":
+                return "规则挂载";
+            case "apk-install.log":
+                return "APK 安装";
+            case "init.log":
+                return "模块初始化";
+            case "ca-init.log":
+                return "CA 初始化";
+            case "hosts-build.log":
+                return "Hosts 离线构建";
+            default:
+                return "模块日志";
+        }
+    }
+
+    private void quickAddRule(final boolean allow) {
+        if (ruleSaving) return;
+        final String domain = normalizeQuickDomain(
+                quickAddInput.getText() == null ? "" : quickAddInput.getText().toString());
+        if (domain == null) {
+            MaterialDialog.showAlert(this, "域名无效",
+                    "请输入有效域名，例如 example.com（不支持 IP 或 URL 路径）。", "好", null);
+            return;
+        }
+        ruleSaving = true;
+        setQuickAddBusy(true);
+        quickProgress = MaterialDialog.showProgress(this,
+                allow ? "正在添加放行规则…" : "正在添加拦截规则…");
+        NoadModule.fetchRules((json, error) -> {
+            if (isFinishing() || isDestroyed()) {
+                dismissQuickProgress();
+                ruleSaving = false;
+                return;
+            }
+            if (error != null || json == null || !json.optBoolean("ok", false)) {
+                quickAddFailed(allow ? "添加放行规则失败" : "添加拦截规则失败",
+                        error != null ? error
+                                : (json == null ? "未知错误" : json.optString("error", "未知错误")));
+                return;
+            }
+            final String customHosts = json.optString("custom_hosts", "");
+            final String allowlist = json.optString("allowlist", "");
+            String coveredAllow = coveringDomain(parseRuleDomains(allowlist, true), domain);
+            if (coveredAllow != null) {
+                if (allow) {
+                    quickAddFailed("已有放行规则",
+                            "该域名已被现有放行规则覆盖：" + coveredAllow);
+                } else {
+                    quickAddFailed("无法添加拦截规则",
+                            "该域名已被现有放行规则覆盖：" + coveredAllow
+                                    + "\n放行规则优先，请先在规则管理中移除对应放行规则。");
+                }
+                return;
+            }
+            if (!allow) {
+                String coveredBlock = coveringDomain(parseRuleDomains(customHosts, false), domain);
+                if (coveredBlock != null) {
+                    quickAddFailed("已有拦截规则",
+                            "该域名已被现有拦截规则覆盖：" + coveredBlock);
+                    return;
+                }
+            }
+            String updatedCustomHosts = allow
+                    ? customHosts : appendRuleLine(customHosts, "0.0.0.0 " + domain);
+            String updatedAllowlist = allow
+                    ? appendRuleLine(allowlist, domain) : allowlist;
+            NoadModule.saveRules(this, updatedCustomHosts, updatedAllowlist,
+                    (saveJson, saveError) -> {
+                        if (isFinishing() || isDestroyed()) {
+                            dismissQuickProgress();
+                            ruleSaving = false;
+                            return;
+                        }
+                        if (saveError != null || saveJson == null
+                                || !saveJson.optBoolean("ok", false)) {
+                            quickAddFailed(allow ? "添加放行规则失败" : "添加拦截规则失败",
+                                    saveError != null ? saveError
+                                            : (saveJson == null ? "未知错误"
+                                            : saveJson.optString("error", "未知错误")));
+                            return;
+                        }
+                        dismissQuickProgress();
+                        ruleSaving = false;
+                        setQuickAddBusy(false);
+                        quickAddInput.setText("");
+                        AppLog.i("logs",
+                                (allow ? "快捷添加放行规则：" : "快捷添加拦截规则：") + domain);
+                        String message = allow
+                                ? "已将 " + domain + " 加入放行规则（白名单）。\n"
+                                + "子域名同样生效；后台将在数秒内重新加载规则。"
+                                : "已将 " + domain + " 加入拦截规则（自定义 Hosts）。\n"
+                                + "后台将在数秒内重新加载规则。";
+                        MaterialDialog.showAlert(this,
+                                allow ? "已添加放行规则" : "已添加拦截规则",
+                                message, "好", null);
+                    });
+        });
+    }
+
+    private void quickAddFailed(String title, String message) {
+        dismissQuickProgress();
+        ruleSaving = false;
+        setQuickAddBusy(false);
+        MaterialDialog.showAlert(this, title, message, "好", null);
+    }
+
+    private void dismissQuickProgress() {
+        if (quickProgress != null) {
+            quickProgress.dismiss();
+            quickProgress = null;
+        }
+    }
+
+    private void setQuickAddBusy(boolean busy) {
+        if (quickAddInput != null) quickAddInput.setEnabled(!busy);
+        if (quickAllowButton != null) {
+            quickAllowButton.setEnabled(!busy);
+            quickAllowButton.setAlpha(busy ? 0.38f : 1f);
+        }
+        if (quickBlockButton != null) {
+            quickBlockButton.setEnabled(!busy);
+            quickBlockButton.setAlpha(busy ? 0.38f : 1f);
+        }
+    }
+
+    private static String normalizeQuickDomain(String raw) {
+        if (raw == null) return null;
+        String d = raw.trim().toLowerCase(Locale.ROOT);
+        if (d.startsWith("@@")) d = d.substring(2);
+        if (d.startsWith("||")) d = d.substring(2);
+        if (d.startsWith("*.")) d = d.substring(2);
+        if (d.startsWith(".")) d = d.substring(1);
+        if (d.endsWith("^")) d = d.substring(0, d.length() - 1);
+        if (d.endsWith(".")) d = d.substring(0, d.length() - 1);
+        return isValidQuickDomain(d) ? d : null;
+    }
+
+    private static boolean isValidQuickDomain(String host) {
+        if (host == null || host.isEmpty() || host.length() > 253) return false;
+        String[] labels = host.split("\\.", -1);
+        if (labels.length < 2) return false;
+        for (int i = 0; i < labels.length; i++) {
+            String label = labels[i];
+            if (label.isEmpty() || label.length() > 63) return false;
+            if (label.charAt(0) == '-' || label.charAt(label.length() - 1) == '-') {
+                return false;
+            }
+            boolean allDigits = true;
+            for (int j = 0; j < label.length(); j++) {
+                char c = label.charAt(j);
+                if (c >= '0' && c <= '9') continue;
+                allDigits = false;
+                if (!(c >= 'a' && c <= 'z')) {
+                    if (c != '-') return false;
+                }
+            }
+            if (allDigits && i == labels.length - 1) return false;
+        }
+        return true;
+    }
+
+    private static List<String> parseRuleDomains(String text, boolean allowFile) {
+        List<String> domains = new ArrayList<>();
+        if (text == null) return domains;
+        String[] lines = text.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
+        for (String raw : lines) {
+            String line = raw.trim();
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith("!")) continue;
+            int hash = line.indexOf('#');
+            if (hash >= 0) line = line.substring(0, hash).trim();
+            if (line.isEmpty()) continue;
+            String domain = normalizeQuickDomain(line);
+            if (domain != null) {
+                addDomain(domains, domain);
+                continue;
+            }
+            if (!allowFile && line.startsWith("||")) continue;
+            String[] fields = line.split("\\s+");
+            if (fields.length < 2) continue;
+            for (int i = 1; i < fields.length; i++) {
+                addDomain(domains, normalizeQuickDomain(fields[i]));
+            }
+        }
+        return domains;
+    }
+
+    private static void addDomain(List<String> domains, String domain) {
+        if (domain != null && !domains.contains(domain)) domains.add(domain);
+    }
+
+    private static String coveringDomain(List<String> rules, String domain) {
+        String current = domain;
+        while (true) {
+            if (rules.contains(current)) return current;
+            int dot = current.indexOf('.');
+            if (dot < 0) break;
+            current = current.substring(dot + 1);
+        }
+        return null;
+    }
+
+    private static String appendRuleLine(String text, String line) {
+        String base = text == null ? "" : text.trim();
+        if (base.isEmpty()) return line + "\n";
+        return base + "\n" + line + "\n";
     }
 
     private void showContent(String content, String emptyText) {

@@ -60,7 +60,7 @@ Usage:
   noad subscriptions get | subscriptions set FILE
   noad app-exclude get | app-exclude set FILE
   noad clean [--dry-run] [--human]
-  noad logs list | logs tail --file NAME [--lines N]
+  noad logs list | logs tail --file NAME [--lines N] | logs bundle [--lines N]
   noad firewall cleanup
 Environment:
   NOAD_DATA_DIR    (default /data/adb/noad)

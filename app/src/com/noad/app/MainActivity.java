@@ -563,7 +563,7 @@ public class MainActivity extends Activity {
                 }), true);
 
         addRow(card, Ui.row(this, R.drawable.ic_log, R.color.purple, "运行日志",
-                "查看后台、规则更新、挂载、安装与应用日志", null, true, maintain,
+                "查看规则命中、清理与应用/模块日志", null, true, maintain,
                 v -> {
                     if (!canMaintain()) return;
                     startActivity(new Intent(MainActivity.this, LogsActivity.class));

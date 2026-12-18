@@ -159,6 +159,10 @@ final class NoadModule {
         runCtl("logs-list", null, 40, callback);
     }
 
+    static void fetchLogBundle(JsonCallback callback) {
+        runCtl("logs-bundle", null, 90, callback);
+    }
+
     static void saveSubscriptions(Context context, JSONArray subscriptions, JsonCallback callback) {
         try {
             File dir = context.getCacheDir();

@@ -8,7 +8,7 @@
 
 **NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤、HTTPS SNI 域名过滤**，可按应用排除 DNS/HTTPS 透明过滤，并每 24 小时清理一次应用缓存里的广告 SDK 数据。刷入时和开机后，模块会自动安装/更新名为 **NoAd** 的 Material 3 风格、黑白灰配色设置应用，无需手动安装；重启后它也会作为系统应用出现。
 
-> 版本 1.0.19 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.0.20 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -27,7 +27,7 @@
 | 定时可靠性 | 上次清理时间写入 `state/cleanup.json`；即使频繁重启，也不会出现“每次开机都清一次”，离线或错过后会在下一次守护进程检查时补做。 |
 | 故障安全 | 应用重定向前后用带 fwmark 的 DNS 请求自检；重定向后再用保留测试域名 `noad-selftest.invalid` 验证本地 DNS 链路。自检失败（离线、路由策略不兼容、防火墙链被清除等）会主动撤掉重定向；守护进程每 30 秒重试，并每 60 秒做一次运行期巡检。后台守护进程使用单实例锁，重复启动的实例会直接退出，不会争抢 `5353`/`18443` 本地端口或清理当前实例已生效的重定向。 |
 | 设置 App | Material 3 风格、黑白灰配色：顶部应用栏、状态卡、分组卡片、Material 开关与对话框、底部操作表；Hosts 规则、缓存清理与维护操作放在对应防护卡片内。支持浅色/深色模式、Hosts 规则编辑、拦截/放行分类规则集订阅、排除应用、统计与运行日志。App 仅申请版本更新所需的 `INTERNET` 权限和读取已安装应用列表所需的 `QUERY_ALL_PACKAGES` 权限；所有系统操作通过 `su` 调用固定控制脚本。 |
-| 运行日志 | 维护页提供“运行日志”，可查看后台守护进程、Hosts 规则、规则命中与未命中、挂载、应用安装、清理、初始化与 App 操作日志（最多 2000 行），支持关键字搜索、清除、刷新与复制；复制的是当前筛选后的内容。“命中”页逐条记录 DNS / HTTPS SNI 规则判定。命中日志写入 `/data/adb/noad/log/rule-matches.log`，单文件达到 2 MiB 后自动轮换为 `.old`；日志会包含访问的域名，请勿随意公开分享。后端日志时间跟随 Android 系统时区显示（取不到系统时区时回退为北京时间）。App 自己的检查更新、下载、配置修改等操作也会写入应用日志。 |
+| 运行日志 | 维护页“运行日志”仅保留**规则**（`rule-matches.log`，逐条记录 DNS / HTTPS SNI 规则命中与未命中）、**清理**（`clean.log`）与**应用**（App 日志与模块日志汇总）三个标签页。规则页提供域名输入框和“放行规则”“拦截规则”按钮，可直接添加白名单或 `0.0.0.0` 自定义 Hosts 规则；应用页汇总守护进程/启动、Hosts 规则、挂载、APK 安装、初始化等模块日志及 App 日志。规则/清理页最多 2000 行，应用页 App 日志最多 1000 行、每类模块日志最多 400 行；支持关键字搜索、清除、刷新与复制当前筛选结果。命中日志单文件达到 2 MiB 后自动轮换为 `.old`；日志会包含访问的域名，请勿随意公开分享。后端日志时间跟随 Android 系统时区显示（取不到系统时区时回退为北京时间）。 |
 | App 内更新 | 在 App 的“关于”中检查 GitHub Releases 最新版本：优先读取发布资产 `update.json`（不调用会限流的 GitHub API），缺失时回退到 `/releases/latest` 重定向；发现新版本时显示当前版本、最新版本、更新包和可滚动的更新说明。点击“下载更新包”校验 SHA-256 后保存到 `/sdcard/Download/NoAd/NoAd-<tag>.zip`；**不会自动安装**，请在 Magisk / KernelSU 中手动刷入并重启。 |
 | 自动安装设置 | 安装脚本与开机服务调用 `scripts/install-apk.sh`，通过 Android 包管理器 `pm install -r` 自动安装/更新内置 APK；已安装版本的 `versionCode` 不低于模块版本时跳过。日志写入 `/data/adb/noad/log/apk-install.log`，失败时由开机服务重试。 |
 
@@ -35,7 +35,7 @@
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.0.19.zip`（本仓库 Releases，或自行执行构建脚本生成）。
+1. 下载发布包 `NoAd-v1.0.20.zip`（本仓库 Releases，或自行执行构建脚本生成）。
 2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
 3. 安装完成后 **重启设备**。刷入脚本会尝试通过 `pm install -r` 立即安装/更新内置 NoAd 设置应用；若刷入环境无法使用 `pm`，开机的 `service.sh` 会自动重试，日志在 `/data/adb/noad/log/apk-install.log`。
 4. 桌面会出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
@@ -145,7 +145,7 @@
   - 总开关关闭后，系统 hosts 切回干净版本，iptables 重定向全部撤销，定时清理暂停；配置会保留。
 - **维护**：
   - `排除应用`：选择不经过 NoAd DNS/HTTPS 透明过滤的应用（Hosts 仍生效）；已开启排除的应用按名称排在顶部，未开启的应用按名称排在下方；支持按应用名称或包名搜索。
-  - `运行日志`：查看最多 2000 行日志，包含后台守护进程、Hosts 规则更新、规则命中、挂载、应用安装、缓存清理、初始化与应用操作日志。搜索框会实时筛选当前日志并显示匹配行数，点击“清除”可恢复完整内容；点击右上角“刷新”重新读取，卡片右上角“复制”可复制当前筛选结果。App 自己的日志位于应用私有目录 `files/logs/app.log`。
+  - `运行日志`：仅保留“规则”“清理”“应用”三个标签页。规则页显示规则命中/未命中明细，并可在顶部输入域名快捷添加放行规则（白名单）或拦截规则（自定义 Hosts）；应用页汇总 App 日志及守护进程/启动、Hosts 规则、挂载、APK 安装、初始化等模块日志。规则/清理页最多 2000 行，应用页 App 日志 1000 行、每类模块日志 400 行。搜索框会实时筛选当前日志并显示匹配行数，点击“清除”可恢复完整内容；点击右上角“刷新”重新读取，卡片右上角“复制”可复制当前筛选结果。App 自己的日志位于应用私有目录 `files/logs/app.log`。
 - **今日统计**：DNS 拦截、HTTPS 域名拦截、累计清理字节数。
 - 从 Hosts 规则页返回后会自动刷新状态。
 - **关于**：显示模块版本；`检查更新` 优先读取发布资产 `update.json`（无该资产时回退到 `/releases/latest` 重定向，不调用 GitHub API）。发现新版本后显示当前版本、最新版本、更新包和可滚动的更新说明；点击“下载更新包”只会保存更新包到 `Download/NoAd`，不会自动安装。
@@ -187,7 +187,7 @@ Hosts 规则页是唯一规则编辑入口（从 Hosts 规则卡片进入）：
 | `scripts/` | 运行时使用的 `mounts.sh`、`init-data.sh`、`noad-ctl.sh` 副本。 |
 | `state/` | `runtime.json`、`hosts.json`、`stats.json`、`cleanup.json`、`version` 等状态，以及锁文件。旧版升级会清理 `mitm-auto-bypass.json`。 |
 | `run/daemon.pid` / `run/daemon.lock` | 守护进程 PID / 单实例文件锁。 |
-| `log/` | 后端日志：`daemon.log`、`mount.log`、`init.log`、`hosts.log`、`clean.log`、`install.log`、`apk-install.log`、`rule-matches.log`（规则命中与未命中明细，2 MiB 后轮换为 `rule-matches.log.old`）。App 自动更新/下载/配置等操作另写入应用私有目录 `files/logs/app.log`，可在 App “运行日志”的“应用”页查看。 |
+| `log/` | 模块日志：`daemon.log`、`mount.log`、`init.log`、`hosts.log`、`hosts-build.log`、`clean.log`、`apk-install.log`、`rule-matches.log`（规则命中与未命中明细，2 MiB 后轮换为 `rule-matches.log.old`）。App “运行日志”的“规则”“清理”页分别读取 `rule-matches.log`、`clean.log`，“应用”页汇总其他模块日志与 App 私有目录 `files/logs/app.log`。 |
 
 ### 配置键（`config.conf`）
 
@@ -238,6 +238,7 @@ sh /data/adb/modules/noad/scripts/noad-ctl.sh apply
 | `sh .../noad-ctl.sh subscriptions-get` | 以 JSON 返回规则集订阅列表。 |
 | `sh .../noad-ctl.sh subscriptions-set <file>` | 保存规则集订阅、生成 `sources.txt` / `sources-allow.txt`，并在删除/停用后立即按规则集缓存重建 Hosts 与放行列表（必要时迁移旧版聚合缓存）。 |
 | `sh .../noad-ctl.sh logs-get <file>` | 返回指定日志文件末尾 2000 行（只接受 `log/` 下的 `.log` / `.log.old` 普通文件）。 |
+| `sh .../noad-ctl.sh logs-bundle` | 以 JSON 返回“应用”页汇总展示的模块日志片段。 |
 | 在 Magisk 模块页点“操作” | 执行 `action.sh`，立即清理缓存并输出摘要。 |
 
 日志示例：
@@ -277,7 +278,7 @@ cd backend && go test ./...
 cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .
 
 # 生成 App 更新清单（发布时上传为 update.json）
-tools/make_update_manifest.py --tag v1.0.19 --notes release-notes-v1.0.19.md --dist dist
+tools/make_update_manifest.py --tag v1.0.20 --notes release-notes-v1.0.20.md --dist dist
 
 # 离线重算内置 hosts 基础表（使用 assets/ 中的快照）
 tools/rebuild_base_hosts.sh
@@ -288,7 +289,7 @@ tools/rebuild_base_hosts.sh
 - App 的版本检查优先读取发布资产 `update.json`，不会请求 `api.github.com`；发布新版本时需使用 `tools/make_update_manifest.py` 生成该文件并上传到对应 GitHub Release，同时上传 `SHA256SUMS-<tag>.txt` 供旧版本回退校验。
 - 构建脚本面向 Linux/macOS 主机。如果 Android build-tools 只有 x86_64 二进制而主机是 ARM64，可用 `qemu-x86_64-static` 包装 `aapt2` 和 `zipalign`，并通过环境变量传给 `build_apk.sh`；普通 x86_64 主机可直接使用 SDK 的 build-tools。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建；Material 3 风格由项目内自绘组件实现（顶部应用栏、Material 开关、对话框、底部操作表、卡片与行动区），不引入 Material Components 库。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `119` / `1.0.19`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.19`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `120` / `1.0.20`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.0.20`。
 
 ### 目录结构
 
@@ -321,11 +322,11 @@ tools/rebuild_base_hosts.sh
 
 ## 测试与验证状态
 
-- 后端自动化测试（`go test ./...`）覆盖：域名解析/规则严格校验/白名单优先级、hosts 离线构建、hosts 被 bind mount 占用时的原地更新回退、hosts 失败日志、日志尾部读取/路径校验、规则集订阅迁移/校验/保存、规则集分类（拦截/放行）、规则集独立缓存及删除/停用后的即时重建、缓存清理安全边界、VPN 接口/所属包与 UID 识别、排除应用包名校验、UID 解析后备、防火墙绕过规则、广告缓存识别与真实临时目录清理、DNS 服务器拦截与转发、TLS ClientHello/SNI 解析与 HTTPS `sni` 透传。
+- 后端自动化测试（`go test ./...`）覆盖：域名解析/规则严格校验/白名单优先级、hosts 离线构建、hosts 被 bind mount 占用时的原地更新回退、hosts 失败日志、日志尾部读取/路径校验与日志汇总、规则集订阅迁移/校验/保存、规则集分类（拦截/放行）、规则集独立缓存及删除/停用后的即时重建、缓存清理安全边界、VPN 接口/所属包与 UID 识别、排除应用包名校验、UID 解析后备、防火墙绕过规则、广告缓存识别与真实临时目录清理、DNS 服务器拦截与转发、TLS ClientHello/SNI 解析与 HTTPS `sni` 透传。
 - 真实规则源下载测试（`NOAD_NET_TEST=1`）覆盖了 AdAway 拉取与合并；生产默认源中的 1Hosts jsDelivr/GitHub 镜像逻辑与其一致。
 - APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。
 - 模块 ZIP 已通过 `unzip -t` 完整性检查。
-- **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 自动安装 APK → 重启 → 桌面 App 启动”的端到端验证，也未在真机上验证 App 内更新包下载与保存、运行日志读取、订阅页网络流程、拦截/放行分类导入与放行规则网络流程、VPN / 加速器共存、排除应用页面，以及 hosts 挂载失败后的卸载重试逻辑。zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
+- **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 自动安装 APK → 重启 → 桌面 App 启动”的端到端验证，也未在真机上验证 App 内更新包下载与保存、运行日志三页汇总与快捷添加规则、订阅页网络流程、拦截/放行分类导入与放行规则网络流程、VPN / 加速器共存、排除应用页面，以及 hosts 挂载失败后的卸载重试逻辑。zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
 
 ---
 
@@ -348,6 +349,7 @@ tools/rebuild_base_hosts.sh
 
 ## 更新日志
 
+- **v1.0.20**（2026-12-18）：运行日志页精简为“规则 / 清理 / 应用”三个标签页，原“命中”更名为“规则”；后台守护进程、Hosts 规则、挂载、APK 安装、初始化等日志全部汇总显示在“应用”页，并新增规则页快捷添加放行规则（白名单）与拦截规则（自定义 Hosts）功能。
 - **v1.0.19**（2026-12-18）：删除需要证书的 HTTPS 解密功能。App 移除 HTTPS 模式选择、HTTPS URL 规则/解密绕过编辑、CA 导出与 CA 状态；HTTPS 过滤固定为关闭/SNI 域名拦截，后台拒绝 `https_mode=mitm` 并在读取旧配置时回退为 `sni`。停止生成、挂载和导出 CA，移除旧 URL 规则与绕过列表的默认文件和使用路径；升级时清理旧 CA 私钥、系统挂载、用户证书库中的 NoAd 中间 CA、自动回退状态及 URL/绕过文件。保留了 Hosts、DNS、HTTPS SNI 域名拦截、排除应用、VPN 兼容、规则集订阅、缓存清理与日志功能，App 同步移除对应的规则编辑与统计项。
 - **v1.0.18**（2026-12-17）：App 配色改为黑白灰色系，浅色/深色主题及全部组件、对话框、开关与图标均采用中性灰阶，并修正开关勾选标记的对比度。外部规则集订阅新增“拦截规则 / 放行规则”分类与编辑页类型开关，订阅页按分类分组并支持分别导入；`subscriptions.json` 增加 `category`（旧数据默认 `block`），分别生成 `sources.txt` / `sources-allow.txt` 与按类别隔离的规则集缓存。放行规则通过 `allowlist.generated.txt` 同时作用于 Hosts（按后缀剔除）及 DNS/HTTPS/URL 规则判定；新增 HaGeZi Allowlist Referral 与 URL Shortener 两个放行规则集预设，并补充分类、放行优先与 URL 规则放行测试。
 - **v1.0.17**（2026-12-17）：借鉴 AdGuard 的证书与兼容策略。CA 改为 Root CA（RSA 2048，`pathLen=1`）+ Intermediate CA（ECDSA P-256，5 年）两级结构，叶子证书改由中间 CA 签发；Root CA 仍合并到系统信任库，Intermediate CA 自动写入每个 Android 用户的 `/data/misc/user/<id>/cacerts-added/`，以兼容 Chrome/Chromium 等应用的用户证书链，并在卸载时清理。TLS 解密现在把 TLS 1.2/1.3 版本范围、ECDSA 密码套件与 ALPN 跟随客户端，不兼容时自动直连。证书拒绝后的自动回退由 10 分钟延长为 24 小时，并持久化到 `state/mitm-auto-bypass.json`（跨重启保留）。App 的 CA 状态显示系统根 CA 与用户证书库状态；旧版 `pathLen=0` 根 CA 会在升级时自动轮换。
