@@ -1,9 +1,8 @@
 #!/system/bin/sh
 # NoAd systemless mounts:
 #   - /system/etc/hosts   (active blocklist or a clean hosts file)
-#   - system CA stores    (merged store + NoAd Root CA, including Android 14+
-#                          /apex/com.android.conscrypt/cacerts)
-#   - user CA stores      (NoAd Intermediate CA for Chromium-compatible trust)
+# Certificate-based HTTPS decryption was removed in v1.0.19. This helper also
+# contains one-time cleanup for certificate trust installed by older versions.
 # The helper is idempotent and is used both during boot and at runtime.
 
 DATA="${NOAD_DATA_DIR:-/data/adb/noad}"
@@ -21,21 +20,6 @@ cfg_get() {
 
 devino() {
   stat -c '%d:%i' "$1" 2>/dev/null
-}
-
-# Set a SELinux context recursively with the tools available on the device.
-set_context_tree() {
-  ctx="$1"; target="$2"
-  if command -v chcon >/dev/null 2>&1; then
-    chcon -R "$ctx" "$target" 2>/dev/null && return 0
-  fi
-  if [ -x /system/bin/toybox ]; then
-    /system/bin/toybox chcon -R "$ctx" "$target" 2>/dev/null && return 0
-  fi
-  if [ -x /data/adb/magisk/busybox ]; then
-    /data/adb/magisk/busybox chcon -R "$ctx" "$target" 2>/dev/null && return 0
-  fi
-  return 1
 }
 
 selinux_enforcing() {
@@ -60,86 +44,16 @@ label_hosts_file() {
   return 1
 }
 
-has_no_ad_ca() {
-  dir="$1"
-  [ -f "$dir/$CA_HASH.0" ] || return 1
-  cmp -s "$CA_FILE" "$dir/$CA_HASH.0" 2>/dev/null
-}
-
-# user_ca_install adds the intermediate CA to each Android user's
-# /data/misc/user/<id>/cacerts-added store. Chromium requires a user-store
-# certificate instead of a system-store root for custom MITM CAs.
-user_ca_install() {
-  icert="$DATA/certs/ca-intermediate.crt"
-  ihashfile="$DATA/certs/ca-intermediate.hash"
-  [ -f "$icert" ] || return 0
-  if [ ! -f "$ihashfile" ]; then
-    log "intermediate CA hash missing"
-    return 1
-  fi
-  ihash="$(tr -d '[:space:]' < "$ihashfile")"
-  [ -n "$ihash" ] || { log "intermediate CA hash empty"; return 1; }
-  [ -d "$USER_CA_ROOT" ] || return 0
-
-  for ud in "$USER_CA_ROOT"/*; do
-    [ -d "$ud" ] || continue
-    case "${ud##*/}" in
-      ''|*[!0-9]*) continue ;;
-    esac
-    store="$ud/cacerts-added"
-    [ -L "$store" ] && continue
-    dest="$store/$ihash.0"
-    if [ -f "$dest" ]; then
-      cmp -s "$icert" "$dest" 2>/dev/null && continue
-      log "user CA collision at $dest; leaving it unchanged"
-      continue
-    fi
-    if [ ! -d "$store" ]; then
-      mkdir -p "$store" 2>/dev/null || { log "failed to create $store"; continue; }
-      owner="$(stat -c '%u:%g' "$ud" 2>/dev/null)"
-      [ -n "$owner" ] || owner="1000:1000"
-      chown "$owner" "$store" 2>/dev/null
-      chmod 0755 "$store" 2>/dev/null
-      if ! set_context_tree u:object_r:misc_user_data_file:s0 "$store"; then
-        log "failed to label $store"
-        if selinux_enforcing; then
-          continue
-        fi
-      fi
-    fi
-    owner="$(stat -c '%u:%g' "$ud" 2>/dev/null)"
-    [ -n "$owner" ] || owner="1000:1000"
-    tmp="$store/.noad-intermediate.$$"
-    cp -f "$icert" "$tmp" 2>/dev/null || {
-      log "failed to stage user CA in $store"
-      rm -f "$tmp" 2>/dev/null
-      continue
-    }
-    chmod 0644 "$tmp" 2>/dev/null
-    chown "$owner" "$tmp" 2>/dev/null
-    if ! set_context_tree u:object_r:misc_user_data_file:s0 "$tmp"; then
-      log "failed to label user CA file in $store"
-      if selinux_enforcing; then
-        rm -f "$tmp" 2>/dev/null
-        continue
-      fi
-    fi
-    mv -f "$tmp" "$dest" 2>/dev/null || {
-      log "failed to install user CA in $store"
-      rm -f "$tmp" 2>/dev/null
-      continue
-    }
-    log "user CA installed in $store"
-  done
-  return 0
-}
-
 user_ca_cleanup() {
   icert="$DATA/certs/ca-intermediate.crt"
   ihashfile="$DATA/certs/ca-intermediate.hash"
-  [ -f "$ihashfile" ] || return 0
-  ihash="$(tr -d '[:space:]' < "$ihashfile")"
-  [ -n "$ihash" ] || return 0
+  # Known old NoAd Intermediate CA subject hash (used when the old cert files
+  # are already absent). The hash is derived only from the fixed subject name.
+  hashes="75001b14"
+  if [ -f "$ihashfile" ]; then
+    h="$(tr -d '[:space:]' < "$ihashfile")"
+    [ -n "$h" ] && hashes="$h $hashes"
+  fi
   [ -d "$USER_CA_ROOT" ] || return 0
 
   for ud in "$USER_CA_ROOT"/*; do
@@ -147,14 +61,21 @@ user_ca_cleanup() {
     case "${ud##*/}" in
       ''|*[!0-9]*) continue ;;
     esac
-    store="$ud/cacerts-added"
-    [ -L "$store" ] && continue
-    dest="$store/$ihash.0"
-    [ -f "$dest" ] || continue
-    if [ -f "$icert" ] && cmp -s "$icert" "$dest" 2>/dev/null; then
-      rm -f "$dest" 2>/dev/null
-      rmdir "$store" 2>/dev/null
-    fi
+    for h in $hashes; do
+      [ -n "$h" ] || continue
+      for store in "$ud/cacerts-added" "$ud/cacerts-removed"; do
+        [ -L "$store" ] && continue
+        dest="$store/$h.0"
+        [ -f "$dest" ] || continue
+        # Match the installed NoAd intermediate by content when available;
+        # otherwise the fixed subject hash is sufficient (NoAd's subject is
+        # unique to this module).
+        if [ ! -f "$icert" ] || cmp -s "$icert" "$dest" 2>/dev/null; then
+          rm -f "$dest" 2>/dev/null
+          rmdir "$store" 2>/dev/null
+        fi
+      done
+    done
   done
   return 0
 }
@@ -227,7 +148,7 @@ apply_hosts() {
 # Android 14+ can keep /apex (and sometimes /system) mounts privately in
 # zygote's mount namespace. If zygote is already running (runtime
 # re-application), mirror the new bind there as well so newly spawned app
-# processes observe the updated CA store or hosts file.
+# processes observe the updated hosts file.
 propagate_to_zygote() {
   target="$1"; work="$2"
   command -v pidof >/dev/null 2>&1 || return 0
@@ -241,118 +162,32 @@ propagate_to_zygote() {
   done
 }
 
-apply_ca() {
+cleanup_legacy_ca() {
+  user_ca_cleanup
+  # Old NoAd versions mounted this root CA into the system stores. Unmount the
+  # store if it still contains our old root (fixed old subject hash) or the
+  # hash recorded alongside a leftover CA file.
+  hashes="26eb76d9"
   CA_FILE="$DATA/certs/ca.crt"
   HASH_FILE="$DATA/certs/ca.hash"
-  [ -f "$CA_FILE" ] || return 0
   if [ -f "$HASH_FILE" ]; then
-    CA_HASH="$(tr -d '[:space:]' < "$HASH_FILE")"
+    h="$(tr -d '[:space:]' < "$HASH_FILE")"
+    [ -n "$h" ] && hashes="$h $hashes"
   fi
-  [ -n "$CA_HASH" ] || {
-    log "CA hash missing"
-    return 1
-  }
-
-  APEX_STORE=/apex/com.android.conscrypt/cacerts
-  SYS_STORE=/system/etc/security/cacerts
-  if [ -d "$APEX_STORE" ]; then
-    ACTIVE_STORE="$APEX_STORE"
-  else
-    ACTIVE_STORE="$SYS_STORE"
-  fi
-  [ -d "$ACTIVE_STORE" ] || { log "active CA store not found"; return 1; }
-
-  NEED_ACTIVE=0
-  NEED_SYS=0
-  has_no_ad_ca "$ACTIVE_STORE" || NEED_ACTIVE=1
-  if [ "$SYS_STORE" != "$ACTIVE_STORE" ] && [ -d "$SYS_STORE" ]; then
-    has_no_ad_ca "$SYS_STORE" || NEED_SYS=1
-  fi
-  if [ "$NEED_ACTIVE" = "0" ] && [ "$NEED_SYS" = "0" ]; then
-    # The global namespaces already show our CA. Make sure the already-running
-    # zygote can see it too (matters on Android 14+ private /apex mounts).
-    if has_no_ad_ca "$DATA/ca-store"; then
-      propagate_to_zygote "$ACTIVE_STORE" "$DATA/ca-store"
-      if [ "$SYS_STORE" != "$ACTIVE_STORE" ] && [ -d "$SYS_STORE" ]; then
-        propagate_to_zygote "$SYS_STORE" "$DATA/ca-store"
+  for target in /apex/com.android.conscrypt/cacerts /system/etc/security/cacerts; do
+    [ -d "$target" ] || continue
+    for h in $hashes; do
+      [ -n "$h" ] || continue
+      if [ -f "$target/$h.0" ]; then
+        umount -l "$target" 2>/dev/null
+        break
       fi
-    fi
-    user_ca_install || true
-    return 0
-  fi
-
-  # Prefer the stable work directory. If it is still bind-mounted somewhere
-  # (possible only when CA is refreshed at runtime), build a fresh generation
-  # rather than mutating a live mount.
-  WORK="$DATA/ca-store"
-  if [ "$(devino "$WORK")" = "$(devino "$ACTIVE_STORE")" ] || [ "$(devino "$WORK")" = "$(devino "$SYS_STORE")" ]; then
-    WORK="$DATA/ca-store.$(date +%s).$$"
-  else
-    rm -rf "$WORK" 2>/dev/null
-  fi
-  mkdir -p "$WORK" || return 1
-  # Start from the current active store so existing vendor/user-added CAs are
-  # preserved. Then overlay our own certificate (same filename wins).
-  if ! cp -a "$ACTIVE_STORE"/. "$WORK"/ 2>/dev/null; then
-    cp -R "$ACTIVE_STORE"/. "$WORK"/ 2>/dev/null || {
-      log "failed to copy stock CA store"
-      rm -rf "$WORK" 2>/dev/null
-      return 1
-    }
-  fi
-  # Refuse to install a store that lost the vendor roots.
-  if [ -z "$(ls "$WORK" 2>/dev/null)" ]; then
-    log "stock CA store copy is empty"
-    rm -rf "$WORK" 2>/dev/null
-    return 1
-  fi
-  cp -f "$CA_FILE" "$WORK/$CA_HASH.0" || { log "failed to stage CA"; return 1; }
-  chown -R 0:0 "$WORK" 2>/dev/null
-  chmod 0755 "$WORK" 2>/dev/null
-  chmod 0644 "$WORK"/* 2>/dev/null
-  if ! set_context_tree u:object_r:system_security_cacerts_file:s0 "$WORK"; then
-    log "failed to label CA store"
-    if selinux_enforcing; then
-      rm -rf "$WORK" 2>/dev/null
-      return 1
-    fi
-  fi
-
-  if [ "$NEED_ACTIVE" = "1" ]; then
-    if bind_mount_retry "$WORK" "$ACTIVE_STORE"; then
-      log "CA store mounted on $ACTIVE_STORE"
-      propagate_to_zygote "$ACTIVE_STORE" "$WORK"
-    else
-      log "failed to mount CA store on $ACTIVE_STORE"
-      return 1
-    fi
-  fi
-  if [ "$NEED_SYS" = "1" ]; then
-    if bind_mount_retry "$WORK" "$SYS_STORE"; then
-      log "CA store mounted on $SYS_STORE"
-      propagate_to_zygote "$SYS_STORE" "$WORK"
-    else
-      log "failed to mount CA store on $SYS_STORE"
-      return 1
-    fi
-  fi
-  user_ca_install || true
-  return 0
+    done
+  done
 }
 
 cleanup_mounts() {
-  user_ca_cleanup
-  CA_FILE="$DATA/certs/ca.crt"
-  HASH_FILE="$DATA/certs/ca.hash"
-  CA_HASH=""
-  [ -f "$HASH_FILE" ] && CA_HASH="$(tr -d '[:space:]' < "$HASH_FILE")"
-  if [ -n "$CA_HASH" ]; then
-    for target in /apex/com.android.conscrypt/cacerts /system/etc/security/cacerts; do
-      if [ -f "$target/$CA_HASH.0" ] && cmp -s "$CA_FILE" "$target/$CA_HASH.0" 2>/dev/null; then
-        umount -l "$target" 2>/dev/null
-      fi
-    done
-  fi
+  cleanup_legacy_ca
   TARGET=/system/etc/hosts
   [ -e "$TARGET" ] || TARGET=/etc/hosts
   for src in "$DATA/hosts" "$DATA/hosts.clean"; do
@@ -365,21 +200,19 @@ cleanup_mounts() {
 
 case "$1" in
   boot)
-    apply_hosts; hrc=$?
-    apply_ca; crc=$?
-    [ "$hrc" = "0" ] && [ "$crc" = "0" ] || exit 1
+    apply_hosts || exit 1
     ;;
   apply-hosts)
     apply_hosts || exit 1
     ;;
-  apply-ca)
-    apply_ca || exit 1
+  legacy-ca-cleanup)
+    cleanup_legacy_ca || exit 1
     ;;
   cleanup)
     cleanup_mounts
     ;;
   *)
-    echo "usage: mounts.sh boot|apply-hosts|apply-ca|cleanup" >&2
+    echo "usage: mounts.sh boot|apply-hosts|legacy-ca-cleanup|cleanup" >&2
     exit 2
     ;;
 esac

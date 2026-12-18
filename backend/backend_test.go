@@ -810,3 +810,18 @@ func TestFetchHostsNetwork(t *testing.T) {
 		t.Fatal("last_update was not set")
 	}
 }
+
+func TestHTTPSMitmModeRemoved(t *testing.T) {
+	c := defaultConfig()
+	if err := c.Apply("https_mode", "mitm"); err == nil {
+		t.Fatal("https_mode=mitm should be rejected")
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("default config should remain valid: %v", err)
+	}
+	dir := t.TempDir()
+	mustWrite(t, configPath(dir), "https_mode=mitm\n")
+	if got := LoadConfig(dir).HTTPSMode; got != "sni" {
+		t.Fatalf("legacy mitm config normalized to %q, want sni", got)
+	}
+}

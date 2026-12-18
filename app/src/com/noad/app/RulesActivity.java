@@ -18,12 +18,10 @@ import android.widget.TextView;
 
 import org.json.JSONObject;
 
-/** Editors for custom hosts, allowlist, HTTPS URL rules and MITM bypass domains. */
+/** Editors for custom hosts and allowlist rules. */
 public class RulesActivity extends Activity {
     private EditText customHostsEdit;
     private EditText allowlistEdit;
-    private EditText urlRulesEdit;
-    private EditText bypassEdit;
     private TextView saveButton;
 
     private boolean loaded;
@@ -32,18 +30,13 @@ public class RulesActivity extends Activity {
 
     private String initialCustom = "";
     private String initialAllow = "";
-    private String initialUrl = "";
-    private String initialBypass = "";
 
     private Dialog activeProgress;
-    private String mode = "all";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Ui.applySystemBars(this);
-        String requested = getIntent() == null ? null : getIntent().getStringExtra("mode");
-        if ("hosts".equals(requested) || "https".equals(requested)) mode = requested;
         buildUi();
         loadRules();
     }
@@ -55,17 +48,11 @@ public class RulesActivity extends Activity {
     }
 
     private void buildUi() {
-        boolean hostsMode = "hosts".equals(mode);
-        boolean httpsMode = "https".equals(mode);
-        boolean showHosts = hostsMode || (!hostsMode && !httpsMode);
-        boolean showHttps = httpsMode || (!hostsMode && !httpsMode);
-        String titleText = hostsMode ? "Hosts 规则" : (httpsMode ? "HTTPS 规则" : "规则管理");
-
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
         outer.setBackgroundColor(Ui.color(this, R.color.bg));
 
-        LinearLayout topBar = Ui.topBar(this, titleText, true);
+        LinearLayout topBar = Ui.topBar(this, "Hosts 规则", true);
         saveButton = Ui.textButton(this, "保存", v -> save());
         saveButton.setEnabled(false);
         saveButton.setAlpha(0.38f);
@@ -84,11 +71,8 @@ public class RulesActivity extends Activity {
         scroll.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView note = Ui.text(this, hostsMode
-                        ? "修改后会立即重建 Hosts 并热重载过滤服务。白名单优先于所有拦截；每个输入框每行一条规则，以 # 开头的内容会被忽略。"
-                        : httpsMode
-                        ? "HTTPS 规则仅在“解密过滤”模式下生效，并适用于所有被解密的 HTTPS 连接（原生支持 HTTP/2 与 HTTP/1.1）。每行一条规则，以 # 开头的内容会被忽略。"
-                        : "修改后会立即重建 Hosts 并热重载过滤服务。白名单优先于所有拦截；每个输入框每行一条规则，以 # 开头的内容会被忽略。",
+        TextView note = Ui.text(this,
+                "修改后会立即重建 Hosts 并热重载过滤服务。白名单优先于所有拦截；每个输入框每行一条规则，以 # 开头的内容会被忽略。",
                 13f, R.color.secondary, Ui.regular(this));
         note.setLineSpacing(Ui.dp(this, 2f), 1f);
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
@@ -97,24 +81,18 @@ public class RulesActivity extends Activity {
         nlp.bottomMargin = Ui.dp(this, 2);
         content.addView(note, nlp);
 
-        customHostsEdit = addEditor(content, showHosts, "自定义 Hosts",
+        customHostsEdit = addEditor(content, "自定义 Hosts",
                 "每行一个域名、0.0.0.0 域名或 ||域名^，会与基础规则和远程规则合并去重。",
                 "例如：0.0.0.0 ads.example.com");
-        allowlistEdit = addEditor(content, showHosts, "域名白名单",
-                "这里的域名及其所有子域名会在 Hosts、DNS 和 HTTPS 过滤中放行。",
+        allowlistEdit = addEditor(content, "域名白名单",
+                "这里的域名及其所有子域名会在 Hosts、DNS 和 HTTPS 域名过滤中放行。",
                 "例如：example.com");
-        urlRulesEdit = addEditor(content, showHttps, "HTTPS URL 规则",
-                "仅在“解密过滤”模式下生效。格式为 域名/路径模式，* 匹配任意字符；\n也可使用 ||example.com/ads^（末尾 ^ 视为前缀通配）。",
-                "例如：example.com/ads/*");
-        bypassEdit = addEditor(content, showHttps, "HTTPS 解密绕过",
-                "这些域名在“解密过滤”模式下直接透明转发，不进行 TLS 解密。\n它们仍会经过 SNI 域名拦截；适合证书固定的账号、支付、通讯类服务。",
-                "例如：accounts.google.com");
 
         outer.addView(scroll);
         setContentView(outer);
     }
 
-    private EditText addEditor(LinearLayout parent, boolean show, String title,
+    private EditText addEditor(LinearLayout parent, String title,
                                String description, String hint) {
         EditText edit = new EditText(this);
         edit.setTextSize(13.5f);
@@ -132,9 +110,6 @@ public class RulesActivity extends Activity {
         edit.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         edit.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
         edit.setEnabled(false);
-        if (!show) {
-            return edit;
-        }
 
         TextView heading = Ui.text(this, title, 15f, R.color.label, Ui.medium(this));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
@@ -173,12 +148,8 @@ public class RulesActivity extends Activity {
             }
             initialCustom = json.optString("custom_hosts", "");
             initialAllow = json.optString("allowlist", "");
-            initialUrl = json.optString("url_rules", "");
-            initialBypass = json.optString("bypass", "");
             customHostsEdit.setText(initialCustom);
             allowlistEdit.setText(initialAllow);
-            urlRulesEdit.setText(initialUrl);
-            bypassEdit.setText(initialBypass);
             setEditorsEnabled(true);
             loaded = true;
             saveButton.setEnabled(true);
@@ -189,16 +160,12 @@ public class RulesActivity extends Activity {
     private void setEditorsEnabled(boolean enabled) {
         customHostsEdit.setEnabled(enabled);
         allowlistEdit.setEnabled(enabled);
-        urlRulesEdit.setEnabled(enabled);
-        bypassEdit.setEnabled(enabled);
     }
 
     private boolean isDirty() {
         if (!loaded) return false;
         return !text(customHostsEdit).equals(initialCustom)
-                || !text(allowlistEdit).equals(initialAllow)
-                || !text(urlRulesEdit).equals(initialUrl)
-                || !text(bypassEdit).equals(initialBypass);
+                || !text(allowlistEdit).equals(initialAllow);
     }
 
     private static String text(EditText edit) {
@@ -222,16 +189,14 @@ public class RulesActivity extends Activity {
         dismissProgress();
         activeProgress = MaterialDialog.showProgress(this, "正在应用规则…");
         NoadModule.saveRules(this, text(customHostsEdit), text(allowlistEdit),
-                text(urlRulesEdit), text(bypassEdit), (json, error) -> {
+                (json, error) -> {
                     if (isFinishing() || isDestroyed()) return;
                     dismissProgress();
                     saving = false;
                     if (error == null && json != null && json.optBoolean("ok", false)) {
                         String message = "已保存：自定义 Hosts " + json.optInt("custom_hosts", 0)
-                                + " 条，白名单 " + json.optInt("allowlist", 0)
-                                + " 个，URL 规则 " + json.optInt("url_rules", 0)
-                                + " 条，绕过域名 " + json.optInt("bypass", 0)
-                                + " 个。\n\n后台将在数秒内重新加载规则。";
+                                + " 条，白名单 " + json.optInt("allowlist", 0) + " 个。"
+                                + "\n\n后台将在数秒内重新加载规则。";
                         saveButton.setEnabled(true);
                         saveButton.setAlpha(1f);
                         MaterialDialog.showAlert(this, "规则已保存", message, "好", this::finish);

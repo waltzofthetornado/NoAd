@@ -33,8 +33,6 @@ import java.util.concurrent.TimeUnit;
 /** Main NoAd settings screen. UI is built in code and follows Material 3 settings conventions. */
 public class MainActivity extends Activity {
     private static final int REQ_RULES = 41;
-    private static final String RULES_MODE_HOSTS = "hosts";
-    private static final String RULES_MODE_HTTPS = "https";
 
 
     private LinearLayout root;
@@ -393,7 +391,7 @@ public class MainActivity extends Activity {
                 hostsSwitch, false, modify, null), true);
         LinearLayout hostsActions = Ui.actionGroup(this);
         addProtectionAction(hostsActions, R.drawable.ic_rules, "Hosts 规则管理",
-                "自定义域名与白名单", maintain, true, v -> openRules(RULES_MODE_HOSTS));
+                "自定义域名与白名单", maintain, true, v -> openRules());
         addProtectionAction(hostsActions, R.drawable.ic_globe, "规则集订阅",
                 "管理外部规则集与镜像地址", maintain, true, v -> {
                     if (!canMaintain()) return;
@@ -414,30 +412,15 @@ public class MainActivity extends Activity {
         addRow(dnsCard, Ui.row(this, R.drawable.ic_globe, R.color.blue, "DNS 过滤", dnsSubtitle(),
                 dnsSwitch, false, modify, null), true);
 
-        // HTTPS
+        // HTTPS SNI domain filtering (no certificate, no TLS decryption).
         LinearLayout httpsCard = newProtectionCard(false);
         MaterialSwitch httpsSwitch = makeSwitch(status.httpsModeEnabled(), modify, (v, checked) -> {
             if (checked) requestConfig("https_mode", "sni");
             else requestConfig("https_mode", "off");
         });
-        httpsSwitch.setContentDescription("HTTPS 过滤开关");
-        addRow(httpsCard, Ui.row(this, R.drawable.ic_lock, R.color.green, "HTTPS 过滤", httpsSubtitle(),
+        httpsSwitch.setContentDescription("HTTPS 域名过滤开关");
+        addRow(httpsCard, Ui.row(this, R.drawable.ic_lock, R.color.green, "HTTPS 域名过滤", httpsSubtitle(),
                 httpsSwitch, false, modify, null), true);
-        LinearLayout httpsActions = Ui.actionGroup(this);
-        addProtectionAction(httpsActions, R.drawable.ic_shield, "HTTPS 模式",
-                "当前：" + httpsModeLabel(), modify, true, v -> showHttpsChooser());
-        addProtectionAction(httpsActions, R.drawable.ic_rules, "HTTPS 规则与解密绕过",
-                "编辑 URL 规则与绕过域名", maintain, true, v -> openRules(RULES_MODE_HTTPS));
-        addProtectionAction(httpsActions, R.drawable.ic_download, "导出 CA 证书",
-                "保存到 Download/NoAd-CA.crt", maintain, true, v -> exportCA());
-        String caSub;
-        if (!status.ca.exists) caSub = "证书尚未生成";
-        else caSub = "系统：" + (status.ca.trusted ? "已信任" : "否（重启后生效）")
-                + " · 用户证书：" + (status.ca.userTrusted ? "已安装" : "未安装")
-                + " · 至 " + date(status.ca.notAfter);
-        addProtectionAction(httpsActions, R.drawable.ic_lock, "NoAd CA 信任状态",
-                caSub, true, false, null);
-        attachActionGroup(httpsCard, httpsActions);
 
         // VPN / accelerator compatibility
         LinearLayout vpnCard = newProtectionCard(false);
@@ -486,18 +469,9 @@ public class MainActivity extends Activity {
         card.addView(group, lp);
     }
 
-    private void openRules(String mode) {
+    private void openRules() {
         if (!canMaintain()) return;
-        Intent intent = new Intent(this, RulesActivity.class);
-        intent.putExtra("mode", mode);
-        startActivityForResult(intent, REQ_RULES);
-    }
-
-    private String httpsModeLabel() {
-        String mode = status.config.httpsMode;
-        if ("mitm".equals(mode)) return "解密过滤（实验性）";
-        if ("sni".equals(mode)) return "域名拦截（推荐）";
-        return "关闭";
+        startActivityForResult(new Intent(this, RulesActivity.class), REQ_RULES);
     }
 
     private void addRow(LinearLayout card, View row, boolean first) {
@@ -519,23 +493,13 @@ public class MainActivity extends Activity {
 
     private String httpsSubtitle() {
         String mode = status.config.httpsMode;
-        if (mode == null) mode = "off";
-        if ("off".equals(mode)) return "已关闭 · 不解密、不检查 HTTPS";
-        String modeName = modeName(mode);
-        if (!status.moduleFound || !status.daemonRunning) return "已配置：" + modeName + " · 等待后台服务";
-        if (!status.config.enabled) return "已配置：" + modeName + " · 全局保护已暂停";
-        if (status.runtime.vpnPaused) return "VPN / 加速器运行中 · HTTPS 过滤暂时暂停";
-        if ("mitm".equals(mode)) {
-            if ("mitm".equals(status.runtime.httpsModeEffective) && status.runtime.httpsActive) {
-                if (!status.runtime.firewallOk) return "解密过滤已启动 · 防火墙重定向异常";
-                return "解密过滤 · 已检查 " + number(status.stats.httpsInspected) + " 个 TLS 连接";
-            }
-            if (!status.runtime.httpsError.isEmpty()) return shorten(status.runtime.httpsError, 58);
-            return "解密过滤 · 等待生效";
-        }
+        if (mode == null || "off".equals(mode)) return "已关闭 · 不检查 HTTPS 域名";
+        if (!status.moduleFound || !status.daemonRunning) return "已配置 · 等待后台服务";
+        if (!status.config.enabled) return "已配置 · 全局保护已暂停";
+        if (status.runtime.vpnPaused) return "VPN / 加速器运行中 · HTTPS 域名过滤暂时暂停";
         if ("sni".equals(status.runtime.httpsModeEffective) && status.runtime.httpsActive) {
             if (!status.runtime.firewallOk) return "域名拦截已启动 · 防火墙重定向异常";
-            return "域名拦截（不解密）· 今日拦截 " + number(status.stats.httpsBlocked) + " 次";
+            return "域名拦截（仅 SNI，不解密）· 今日拦截 " + number(status.stats.httpsBlocked) + " 次";
         }
         if (!status.runtime.httpsError.isEmpty()) return shorten(status.runtime.httpsError, 58);
         return "域名拦截 · 等待生效";
@@ -577,12 +541,6 @@ public class MainActivity extends Activity {
         return count + " · Hosts 仍生效";
     }
 
-    private static String modeName(String mode) {
-        if ("mitm".equals(mode)) return "解密过滤";
-        if ("sni".equals(mode)) return "域名拦截";
-        return "已关闭";
-    }
-
     private String cleanupSubtitle() {
         if (!status.config.cleanupEnabled) return "已关闭";
         String base = "每 " + status.config.cleanupIntervalHours + " 小时";
@@ -618,11 +576,7 @@ public class MainActivity extends Activity {
         content.addView(Ui.sectionLabel(this, "今日统计"));
         LinearLayout card = Ui.card(this);
         addStat(card, "DNS 拦截", number(status.stats.dnsBlocked), true);
-        addStat(card, "HTTPS 拦截", number(status.stats.httpsBlocked), false);
-        if (status.stats.httpBlocked > 0) {
-            addStat(card, "HTTP 拦截", number(status.stats.httpBlocked), false);
-        }
-        addStat(card, "解密检查", number(status.stats.httpsInspected), false);
+        addStat(card, "HTTPS 域名拦截", number(status.stats.httpsBlocked), false);
         addStat(card, "累计释放缓存", bytes(status.cleanup.totalFreedBytes), false);
         content.addView(card);
     }
@@ -645,7 +599,7 @@ public class MainActivity extends Activity {
         LinearLayout card = Ui.card(this);
         String version = status.moduleVersion == null || status.moduleVersion.isEmpty() ? "" : " " + status.moduleVersion;
         addRow(card, Ui.row(this, R.drawable.ic_info, R.color.blue, "NoAd" + version,
-                "Magisk 模块 · Hosts / DNS / TLS 过滤 · 广告缓存清理", null, false, true, null), true);
+                "Magisk 模块 · Hosts / DNS / HTTPS SNI 过滤 · 广告缓存清理", null, false, true, null), true);
         addRow(card, Ui.row(this, R.drawable.ic_download, R.color.blue, "检查更新",
                 "从 GitHub Releases 下载更新包，随后手动刷入", null, true, canMaintain(),
                 v -> checkForUpdates()), false);
@@ -655,7 +609,7 @@ public class MainActivity extends Activity {
     private void addFooter() {
         TextView footer = Ui.text(this,
                 "NoAd 不上传任何应用数据。规则更新与规则集订阅只会访问你配置的地址；版本更新只会访问 GitHub Releases。\n"
-                        + "启用 HTTPS 解密时会对所有可识别的 HTTPS 连接进行解密检查，原生支持 HTTP/2 与 HTTP/1.1；证书固定或握手失败时自动回退为直连。",
+                        + "HTTPS 过滤只读取 TLS SNI 做域名拦截，不解密 HTTPS 内容、不安装证书；URL 路径规则已移除。",
                 12f, R.color.tertiary, Ui.regular(this));
         footer.setGravity(Gravity.CENTER);
         footer.setLineSpacing(Ui.dp(this, 2f), 1f);
@@ -706,31 +660,6 @@ public class MainActivity extends Activity {
                 if (!isFinishing()) reloadStatus(false);
             });
         });
-    }
-
-    private void showHttpsChooser() {
-        if (!canModify()) return;
-        final String[] options = new String[]{"关闭", "域名拦截（推荐）", "解密过滤（实验性）"};
-        int selected = "off".equals(status.config.httpsMode) ? 0
-                : ("mitm".equals(status.config.httpsMode) ? 2 : 1);
-        MaterialDialog.showActionSheet(this, "HTTPS 过滤",
-                "域名拦截只读取 TLS SNI，不解密流量。解密过滤会终止 HTTPS 连接并按 Host / URL 规则检查请求，原生支持 HTTP/2 与 HTTP/1.1；证书固定等导致握手失败时自动回退为直连。",
-                options, selected, index -> {
-                    if (index == -1 || index == selected) return;
-                    if (index == 0) {
-                        requestConfig("https_mode", "off");
-                    } else if (index == 1) {
-                        requestConfig("https_mode", "sni");
-                    } else {
-                        String extra = (status.ca.exists && status.ca.trusted) ? ""
-                                : "\n\n当前 CA 尚未被系统信任：启用后需要重启设备，在生效前会自动保持域名拦截。";
-                        MaterialDialog.showConfirm(this, "启用解密过滤？",
-                                "NoAd 会使用本机 Root CA + 中间 CA，对所有可识别的 HTTPS 连接终止 TLS，并按 Host / URL 规则检查请求；原生支持 HTTP/2 与 HTTP/1.1，TLS 版本与密码套件跟随客户端。"
-                                        + "白名单、解密绕过、ECH、非 HTTP ALPN 和握手失败的域名保持直连；若某个域名拒绝证书，会自动回退为直连 24 小时并持久化，避免反复失败影响应用联网。"
-                                        + "仍可在“HTTPS 规则与解密绕过”中排除域名，或关闭解密过滤。" + extra,
-                                "启用", "取消", false, () -> requestConfig("https_mode", "mitm"));
-                    }
-                });
     }
 
     private void beginLongAction(String message) {
@@ -818,29 +747,6 @@ public class MainActivity extends Activity {
             MaterialDialog.showAlert(this, title, msg, "好", () -> {
                 if (!isFinishing()) reloadStatus(false);
             });
-        });
-    }
-
-    private void exportCA() {
-        if (!canMaintain()) return;
-        AppLog.i("ca", "开始导出 CA 证书");
-        beginLongAction("正在导出 CA 证书…");
-        NoadModule.exportCA((json, error) -> {
-            if (isFinishing() || isDestroyed()) return;
-            endLongAction();
-            String title;
-            String msg;
-            if (error != null || json == null || !json.optBoolean("ok", false)) {
-                title = "导出失败";
-                msg = error != null ? error : jsonError(json, "未知错误");
-                AppLog.w("ca", "导出失败：" + msg);
-            } else {
-                title = "CA 证书已导出";
-                AppLog.i("ca", "CA 证书已导出");
-                msg = "已保存到：\n" + json.optString("path", "/sdcard/Download/NoAd-CA.crt")
-                        + "\n\n请妥善保管此文件。任何安装并信任它的设备都应视为可被解密 HTTPS。";
-            }
-            MaterialDialog.showAlert(this, title, msg, "好", null);
         });
     }
 

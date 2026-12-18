@@ -46,7 +46,7 @@ public class LogsActivity extends Activity {
             new Tab("后台", "daemon.log", "后台守护进程日志"),
             new Tab("规则", "hosts.log", "Hosts 规则构建日志"),
             new Tab("命中", "rule-matches.log", "规则命中与未命中日志"),
-            new Tab("挂载", "mount.log", "Hosts / CA 挂载日志"),
+            new Tab("挂载", "mount.log", "Hosts 挂载日志"),
             new Tab("安装", "apk-install.log", "内置应用安装日志"),
             new Tab("清理", "clean.log", "广告缓存清理日志"),
             new Tab("初始化", "init.log", "模块初始化日志"),

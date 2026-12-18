@@ -119,7 +119,7 @@ func readLimitedFile(path string, limit int64) ([]byte, error) {
 
 func cmdRules(args []string) int {
 	if len(args) == 0 {
-		printJSON(map[string]any{"ok": false, "error": "usage: rules get | rules install ..."})
+		printJSON(map[string]any{"ok": false, "error": "usage: rules get | rules install --custom-hosts FILE --allowlist FILE"})
 		return 1
 	}
 	dd := envDataDir()
@@ -132,8 +132,6 @@ func cmdRules(args []string) int {
 		}{
 			{"custom_hosts", customHostsFileName},
 			{"allowlist", allowlistFileName},
-			{"url_rules", urlRulesFileName},
-			{"bypass", bypassFileName},
 		} {
 			b, err := os.ReadFile(dataFile(dd, item.name))
 			if err == nil {
@@ -149,38 +147,27 @@ func cmdRules(args []string) int {
 		fs.SetOutput(os.Stderr)
 		customPath := fs.String("custom-hosts", "", "temp file with custom hosts rules")
 		allowPath := fs.String("allowlist", "", "temp file with allowlist domains")
-		urlPath := fs.String("url-rules", "", "temp file with URL rules")
-		bypassPath := fs.String("bypass", "", "temp file with HTTPS bypass domains")
+		// Legacy flags are accepted and ignored so older app builds can still
+		// save host rules after the URL-rule/decryption feature was removed.
+		_ = fs.String("url-rules", "", "ignored legacy flag")
+		_ = fs.String("bypass", "", "ignored legacy flag")
 		if err := fs.Parse(args[1:]); err != nil {
 			printJSON(map[string]any{"ok": false, "error": err.Error()})
 			return 1
 		}
-		if *customPath == "" || *allowPath == "" || *urlPath == "" || *bypassPath == "" {
-			printJSON(map[string]any{"ok": false, "error": "rules install requires --custom-hosts, --allowlist, --url-rules and --bypass"})
+		if *customPath == "" || *allowPath == "" {
+			printJSON(map[string]any{"ok": false, "error": "rules install requires --custom-hosts and --allowlist"})
 			return 1
 		}
 		const maxRulesFile = 2 << 20
-		readAll := func(p string) ([]byte, error) {
-			return readLimitedFile(p, maxRulesFile)
-		}
-		customData, err := readAll(*customPath)
+		customData, err := readLimitedFile(*customPath, maxRulesFile)
 		if err != nil {
 			printJSON(map[string]any{"ok": false, "error": "读取 Hosts 规则失败: " + err.Error()})
 			return 1
 		}
-		allowData, err := readAll(*allowPath)
+		allowData, err := readLimitedFile(*allowPath, maxRulesFile)
 		if err != nil {
 			printJSON(map[string]any{"ok": false, "error": "读取白名单失败: " + err.Error()})
-			return 1
-		}
-		urlData, err := readAll(*urlPath)
-		if err != nil {
-			printJSON(map[string]any{"ok": false, "error": "读取 URL 规则失败: " + err.Error()})
-			return 1
-		}
-		bypassData, err := readAll(*bypassPath)
-		if err != nil {
-			printJSON(map[string]any{"ok": false, "error": "读取 CDN 绕过列表失败: " + err.Error()})
 			return 1
 		}
 		hostsDomains, err := ParseHostsStrict(customData)
@@ -193,29 +180,12 @@ func cmdRules(args []string) int {
 			printJSON(map[string]any{"ok": false, "error": "白名单: " + err.Error()})
 			return 1
 		}
-		urlRules, err := ParseURLRulesData(urlData)
-		if err != nil {
-			printJSON(map[string]any{"ok": false, "error": "URL 规则: " + err.Error()})
-			return 1
-		}
-		bypassDomains, err := ParseBypassStrict(bypassData)
-		if err != nil {
-			printJSON(map[string]any{"ok": false, "error": "解密绕过: " + err.Error()})
-			return 1
-		}
-
 		var result HostsBuildResult
 		buildErr := withFileLock(dataFile(dd, filepath.Join("state", "hosts.lock")), func() error {
 			if err := atomicWrite(dataFile(dd, customHostsFileName), customData, 0600); err != nil {
 				return err
 			}
 			if err := atomicWrite(dataFile(dd, allowlistFileName), allowData, 0600); err != nil {
-				return err
-			}
-			if err := atomicWrite(dataFile(dd, urlRulesFileName), urlData, 0600); err != nil {
-				return err
-			}
-			if err := atomicWrite(dataFile(dd, bypassFileName), bypassData, 0600); err != nil {
 				return err
 			}
 			var err error
@@ -226,8 +196,6 @@ func cmdRules(args []string) int {
 			"ok":           buildErr == nil,
 			"custom_hosts": len(hostsDomains),
 			"allowlist":    len(allowDomains),
-			"url_rules":    len(urlRules),
-			"bypass":       len(bypassDomains),
 			"hosts":        result,
 		}
 		if buildErr != nil {
@@ -270,45 +238,6 @@ func cmdClean(args []string) int {
 		return 1
 	}
 	return 0
-}
-
-func cmdCA(args []string) int {
-	if len(args) == 0 {
-		printJSON(map[string]any{"ok": false, "error": "usage: ca init | ca info | ca export --dest <path>"})
-		return 1
-	}
-	dd := envDataDir()
-	switch args[0] {
-	case "init":
-		info, err := ensureCA(dd)
-		if err != nil {
-			printJSON(map[string]any{"ok": false, "error": err.Error()})
-			return 1
-		}
-		printJSON(map[string]any{"ok": true, "ca": info})
-		return 0
-	case "info":
-		printJSON(map[string]any{"ok": true, "ca": loadCAInfo(dd)})
-		return 0
-	case "export":
-		fs := flag.NewFlagSet("ca export", flag.ContinueOnError)
-		fs.SetOutput(os.Stderr)
-		dest := fs.String("dest", "/sdcard/Download/NoAd-CA.crt", "destination PEM path")
-		if err := fs.Parse(args[1:]); err != nil {
-			printJSON(map[string]any{"ok": false, "error": err.Error()})
-			return 1
-		}
-		res, err := exportCA(dd, *dest)
-		if err != nil {
-			printJSON(map[string]any{"ok": false, "error": err.Error()})
-			return 1
-		}
-		printJSON(res)
-		return 0
-	default:
-		printJSON(map[string]any{"ok": false, "error": "unknown ca action " + args[0]})
-		return 1
-	}
 }
 
 func cmdFirewall(args []string) int {

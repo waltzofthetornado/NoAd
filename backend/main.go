@@ -33,8 +33,6 @@ func main() {
 		code = cmdClean(args)
 	case "logs":
 		code = cmdLogs(args)
-	case "ca":
-		code = cmdCA(args)
 	case "firewall":
 		code = cmdFirewall(args)
 	case "version":
@@ -58,12 +56,11 @@ Usage:
   noad status
   noad config get KEY | config set KEY VALUE
   noad hosts build [--fetch|--offline] | hosts count
-  noad rules get | rules install --custom-hosts F --allowlist F --url-rules F --bypass F
+  noad rules get | rules install --custom-hosts F --allowlist F
   noad subscriptions get | subscriptions set FILE
   noad app-exclude get | app-exclude set FILE
   noad clean [--dry-run] [--human]
   noad logs list | logs tail --file NAME [--lines N]
-  noad ca init | ca info | ca export --dest PATH
   noad firewall cleanup
 Environment:
   NOAD_DATA_DIR    (default /data/adb/noad)

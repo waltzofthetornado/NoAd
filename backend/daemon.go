@@ -39,8 +39,6 @@ type RuntimeState struct {
 	DNSError           string   `json:"dns_error,omitempty"`
 	HTTPSError         string   `json:"https_error,omitempty"`
 	HostsError         string   `json:"hosts_error,omitempty"`
-	CAError            string   `json:"ca_error,omitempty"`
-	URLRulesError      string   `json:"url_rules_error,omitempty"`
 }
 
 func runtimePath(dataDir string) string {
@@ -104,9 +102,6 @@ func cmdDaemon(args []string) int {
 		if r, err := BuildHosts(dd, false); err != nil {
 			log.Printf("initial hosts build failed: %v (%s)", err, r.Error)
 		}
-	}
-	if _, err := ensureCA(dd); err != nil {
-		log.Printf("ensure CA: %v", err)
 	}
 	_ = os.WriteFile(filepath.Join(dd, "run", "daemon.pid"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0644)
 	defer removeDaemonPIDIfOwn(dd, os.Getpid())
@@ -188,13 +183,10 @@ func cmdDaemon(args []string) int {
 		} else if len(appEx.Packages) > 0 && len(appEx.UIDs) == 0 {
 			rt.AppExcludeError = "排除应用尚未解析到 UID，无法为它们绕过 DNS/HTTPS 透明过滤"
 		}
-		// Make sure CA and hosts state follow configuration. These helpers are
-		// idempotent and are also called from post-fs-data.sh.
+		// Make sure hosts state follows configuration. The helper is idempotent
+		// and is also called from post-fs-data.sh.
 		if out, err := runMountsHelper(dd, "apply-hosts"); err != nil {
 			rt.HostsError = strings.TrimSpace(out + " " + err.Error())
-		}
-		if out, err := runMountsHelper(dd, "apply-ca"); err != nil {
-			rt.CAError = strings.TrimSpace(out + " " + err.Error())
 		}
 		if !cfg.Enabled {
 			if err := fw.Apply(FirewallSpec{}); err != nil {
@@ -215,31 +207,15 @@ func cmdDaemon(args []string) int {
 			writeRuntime(dd, rt)
 			return
 		}
-		rules, urlErr := loadURLRulesFile(dataFile(dd, urlRulesFileName))
-		if urlErr != nil {
-			rt.URLRulesError = urlErr.Error()
-			rules = &URLRuleSet{}
-		}
-		bypass := loadBypassFile(dd)
-
+		// HTTPS URL rules and the certificate-based decryption path were
+		// removed in v1.0.19. Keep the HTTP host filter engine, but never feed
+		// it URL rules or MITM bypass entries.
+		rules := &URLRuleSet{}
+		bypass := []string(nil)
 		effective := cfg.HTTPSMode
-		var ca *CertAuthority
-		if effective == "mitm" {
-			info := loadCAInfo(dd)
-			if !info.Trusted {
-				rt.HTTPSError = "CA 证书尚未系统生效，已临时降级为域名拦截；请重启设备"
-				effective = "sni"
-			} else {
-				var err error
-				ca, err = loadCertAuthority(dd)
-				if err != nil {
-					rt.HTTPSError = "加载 CA 失败，已临时降级为域名拦截: " + err.Error()
-					effective = "sni"
-					ca = nil
-				}
-			}
+		if effective != "off" {
+			effective = "sni"
 		}
-
 		wantRedirect := cfg.DNSEnabled || effective != "off"
 		vpnBypass := false
 		if wantRedirect && cfg.VPNCompat && vpn.Active {
@@ -288,7 +264,7 @@ func cmdDaemon(args []string) int {
 		}
 		httpsStarted := false
 		if effective != "off" {
-			eng, err := startProxyEngine(effective, cfg, hostSet, rules, bypass, stats, ca, ruleLog, dd)
+			eng, err := startProxyEngine(effective, cfg, hostSet, rules, bypass, stats, nil, ruleLog, dd)
 			if err != nil {
 				rt.HTTPSError = err.Error()
 				effective = "off"
@@ -347,7 +323,7 @@ func cmdDaemon(args []string) int {
 			}
 		}
 		writeRuntime(dd, rt)
-		log.Printf("reconcile: dns=%v https=%v(%s) firewall=%v hostsErr=%q caErr=%q", dnsStarted, httpsStarted, effective, rt.FirewallOK, rt.HostsError, rt.CAError)
+		log.Printf("reconcile: dns=%v https=%v(%s) firewall=%v hostsErr=%q", dnsStarted, httpsStarted, effective, rt.FirewallOK, rt.HostsError)
 	}
 
 	shutdown := func() {
@@ -433,11 +409,11 @@ func cmdDaemon(args []string) int {
 			nextRetry = time.Time{}
 			reconcile(true)
 		}
-		if (!nextRetry.IsZero() || rt.FirewallError != "" || rt.DNSError != "" || rt.HTTPSError != "" || rt.HostsError != "" || rt.CAError != "") && cfg.Enabled {
+		if (!nextRetry.IsZero() || rt.FirewallError != "" || rt.DNSError != "" || rt.HTTPSError != "" || rt.HostsError != "") && cfg.Enabled {
 			if nextRetry.IsZero() {
 				nextRetry = now.Add(30 * time.Second)
 			}
-		} else if rt.FirewallError == "" && rt.DNSError == "" && rt.HTTPSError == "" && rt.HostsError == "" && rt.CAError == "" {
+		} else if rt.FirewallError == "" && rt.DNSError == "" && rt.HTTPSError == "" && rt.HostsError == "" {
 			nextRetry = time.Time{}
 		}
 
@@ -510,14 +486,6 @@ func cmdDaemon(args []string) int {
 	}
 }
 
-func loadBypassFile(dataDir string) []string {
-	b, err := os.ReadFile(dataFile(dataDir, bypassFileName))
-	if err != nil {
-		return nil
-	}
-	return ParseBypassData(b)
-}
-
 func computeNetSignature(dataDir string, cfg Config, vpn VPNInfo, appExcludeSig string) string {
 	var b strings.Builder
 	b.WriteString(Version)
@@ -535,8 +503,7 @@ func computeNetSignature(dataDir string, cfg Config, vpn VPNInfo, appExcludeSig 
 	b.WriteByte('|')
 	b.WriteString(appExcludeSig)
 	for _, name := range []string{
-		hostsFileName, allowlistFileName, allowGeneratedFileName, urlRulesFileName, bypassFileName,
-		filepath.Join("certs", "ca.crt"),
+		hostsFileName, allowlistFileName, allowGeneratedFileName,
 	} {
 		b.WriteByte('|')
 		b.WriteString(fileSignature(dataFile(dataDir, name)))

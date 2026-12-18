@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # NoAd uninstaller. Stop the daemon, remove redirects, unmount systemless
-# overlays and delete runtime data including the generated CA private key.
+# overlays and delete runtime data.
 
 MODDIR="${0%/*}"
 DATA="${NOAD_DATA_DIR:-/data/adb/noad}"
@@ -29,11 +29,11 @@ if [ -x "$DATA/bin/noad" ]; then
   "$DATA/bin/noad" firewall cleanup >/dev/null 2>&1
 fi
 
-# Unmount hosts and CA stores if they point at NoAd's data.
+# Unmount NoAd mounts and remove any legacy CA trust.
 MOUNTS="$DATA/scripts/mounts.sh"
 [ -f "$MOUNTS" ] || MOUNTS="$MODDIR/scripts/mounts.sh"
 [ -f "$MOUNTS" ] && sh "$MOUNTS" cleanup >/dev/null 2>&1
 
-# Remove runtime data (rules, logs, CA private key, config).
+# Remove runtime data (rules, logs, config).
 rm -rf "$DATA" 2>/dev/null
 exit 0

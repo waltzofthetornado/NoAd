@@ -10,8 +10,8 @@ export NOAD_MODULE_DIR="$MODDIR"
 export PATH="/data/adb/magisk:/system/bin:/system/xbin:$PATH"
 umask 077
 
-mkdir -p "$DATA/bin" "$DATA/state" "$DATA/run" "$DATA/log" "$DATA/certs" "$DATA/scripts" 2>/dev/null
-chmod 0700 "$DATA" "$DATA/state" "$DATA/run" "$DATA/log" "$DATA/certs" "$DATA/scripts" 2>/dev/null
+mkdir -p "$DATA/bin" "$DATA/state" "$DATA/run" "$DATA/log" "$DATA/scripts" 2>/dev/null
+chmod 0700 "$DATA" "$DATA/state" "$DATA/run" "$DATA/log" "$DATA/scripts" 2>/dev/null
 
 # --- architecture / backend binary -----------------------------------------
 # KernelSU installs module files as 0644; never gate on -x before chmod.
@@ -57,23 +57,8 @@ copy_if_missing "$MODDIR/config/default.conf" "$DATA/config.conf"
 copy_if_missing "$MODDIR/config/sources.txt" "$DATA/sources.txt"
 copy_if_missing "$MODDIR/config/custom-hosts.txt" "$DATA/custom-hosts.txt"
 copy_if_missing "$MODDIR/config/allowlist.txt" "$DATA/allowlist.txt"
-copy_if_missing "$MODDIR/config/url-rules.txt" "$DATA/url-rules.txt"
-copy_if_missing "$MODDIR/config/https-bypass.txt" "$DATA/https-bypass.txt"
 copy_if_missing "$MODDIR/config/cleanup-skip.txt" "$DATA/cleanup-skip.txt"
 copy_if_missing "$MODDIR/config/hosts.clean" "$DATA/hosts.clean"
-
-# One-time upgrade for existing installs: ensure the certificate-pinned Bilibili
-# / PiliPlus clients can bypass MITM. The marker preserves any later user edits.
-BYPASS_COMPAT_MARKER="$DATA/state/https-bypass-compat-v1"
-if [ -f "$DATA/https-bypass.txt" ] && [ ! -f "$BYPASS_COMPAT_MARKER" ]; then
-  if ! grep -qxF '# 哔哩哔哩客户端（含 PiliPlus）兼容项' "$DATA/https-bypass.txt" 2>/dev/null; then
-    printf '\n# 哔哩哔哩客户端（含 PiliPlus）兼容项\n' >> "$DATA/https-bypass.txt"
-  fi
-  for h in bilibili.com bilibili.tv bilibili.cn biliapi.com biliapi.net bilivideo.com bilivideo.cn hdslb.com; do
-    grep -qxF "$h" "$DATA/https-bypass.txt" 2>/dev/null || printf '%s\n' "$h" >> "$DATA/https-bypass.txt"
-  done
-  : > "$BYPASS_COMPAT_MARKER"
-fi
 
 MODVER="$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)"
 OLDVER="$(cat "$DATA/state/version" 2>/dev/null)"
@@ -86,21 +71,16 @@ if [ "$UPGRADED" = "1" ] || [ ! -f "$DATA/hosts.base" ]; then
   fi
 fi
 
-# Fill in minimal current-generation rule files on upgrade, but never overwrite
-# the user's existing edits.
-if [ ! -f "$DATA/url-rules.txt" ]; then
-  copy_if_missing "$MODDIR/config/url-rules.txt" "$DATA/url-rules.txt"
-fi
-
-# --- CA certificate (generated once per installation) -----------------------
-if [ ! -f "$DATA/certs/ca.crt" ] || [ ! -f "$DATA/certs/ca.key" ] \
-  || [ ! -f "$DATA/certs/ca.hash" ] \
-  || [ ! -f "$DATA/certs/ca-intermediate.crt" ] \
-  || [ ! -f "$DATA/certs/ca-intermediate.key" ] \
-  || [ ! -f "$DATA/certs/ca-intermediate.hash" ]; then
-  if [ -x "$DATA/bin/noad" ]; then
-    "$DATA/bin/noad" ca init > "$DATA/log/ca-init.log" 2>&1 || true
-  fi
+# v1.0.19: certificate-based HTTPS decryption was removed. Remove old CA
+# private keys, system/user trust entries, MITM state and the now-unused URL
+# rule / bypass files once. Users who never had those files get a no-op.
+LEGACY_CA_MARKER="$DATA/state/legacy-ca-cleanup-done"
+if [ ! -f "$LEGACY_CA_MARKER" ]; then
+  sh "$MODDIR/scripts/mounts.sh" legacy-ca-cleanup >/dev/null 2>&1 || true
+  rm -rf "$DATA/certs" "$DATA/ca-store" "$DATA"/ca-store.* 2>/dev/null || true
+  rm -f "$DATA/state/mitm-auto-bypass.json" "$DATA/state/https-bypass-compat-v1" 2>/dev/null || true
+  rm -f "$DATA/url-rules.txt" "$DATA/https-bypass.txt" 2>/dev/null || true
+  : > "$LEGACY_CA_MARKER"
 fi
 
 # --- hosts blocklist --------------------------------------------------------
@@ -132,15 +112,9 @@ fi
 # --- permissions ------------------------------------------------------------
 chown 0:0 "$DATA/hosts" "$DATA/hosts.clean" "$DATA/hosts.base" 2>/dev/null
 chmod 0644 "$DATA/hosts" "$DATA/hosts.clean" "$DATA/hosts.base" 2>/dev/null
-for f in config.conf sources.txt sources-allow.txt subscriptions.json app-exclude.json custom-hosts.txt allowlist.txt allowlist.generated.txt url-rules.txt https-bypass.txt cleanup-skip.txt; do
+for f in config.conf sources.txt sources-allow.txt subscriptions.json app-exclude.json custom-hosts.txt allowlist.txt allowlist.generated.txt cleanup-skip.txt; do
   chmod 0600 "$DATA/$f" 2>/dev/null
 done
-[ -f "$DATA/certs/ca.key" ] && chmod 0600 "$DATA/certs/ca.key" 2>/dev/null
-[ -f "$DATA/certs/ca.crt" ] && chmod 0644 "$DATA/certs/ca.crt" 2>/dev/null
-[ -f "$DATA/certs/ca.hash" ] && chmod 0600 "$DATA/certs/ca.hash" 2>/dev/null
-[ -f "$DATA/certs/ca-intermediate.key" ] && chmod 0600 "$DATA/certs/ca-intermediate.key" 2>/dev/null
-[ -f "$DATA/certs/ca-intermediate.crt" ] && chmod 0644 "$DATA/certs/ca-intermediate.crt" 2>/dev/null
-[ -f "$DATA/certs/ca-intermediate.hash" ] && chmod 0600 "$DATA/certs/ca-intermediate.hash" 2>/dev/null
 
 # Context for the bind-mounted system hosts file.
 if command -v chcon >/dev/null 2>&1; then

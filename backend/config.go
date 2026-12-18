@@ -14,7 +14,7 @@ type Config struct {
 	Enabled                  bool     `json:"enabled"`
 	HostsEnabled             bool     `json:"hosts_enabled"`
 	DNSEnabled               bool     `json:"dns_enabled"`
-	HTTPSMode                string   `json:"https_mode"` // off | sni | mitm
+	HTTPSMode                string   `json:"https_mode"` // off | sni
 	VPNCompat                bool     `json:"vpn_compat"`
 	CleanupEnabled           bool     `json:"cleanup_enabled"`
 	CleanupIntervalHours     int      `json:"cleanup_interval_hours"`
@@ -162,12 +162,11 @@ func (c *Config) Apply(key, value string) error {
 		}
 		c.DNSEnabled = b
 	case "https_mode":
-		switch value {
-		case "off", "sni", "mitm":
-			c.HTTPSMode = value
-		default:
-			return fmt.Errorf("https_mode must be off, sni or mitm")
+		// The certificate-based MITM mode was removed in v1.0.19.
+		if value != "off" && value != "sni" {
+			return fmt.Errorf("https_mode 仅支持 off 或 sni（HTTPS 解密已移除）")
 		}
+		c.HTTPSMode = value
 	case "vpn_compat":
 		b, err := parseBoolValue(value)
 		if err != nil {
@@ -211,8 +210,8 @@ func (c *Config) Apply(key, value string) error {
 }
 
 func (c Config) Validate() error {
-	if c.HTTPSMode != "off" && c.HTTPSMode != "sni" && c.HTTPSMode != "mitm" {
-		return fmt.Errorf("invalid https_mode %q", c.HTTPSMode)
+	if c.HTTPSMode != "off" && c.HTTPSMode != "sni" {
+		return fmt.Errorf("invalid https_mode %q (HTTPS 解密已移除)", c.HTTPSMode)
 	}
 	if c.CleanupIntervalHours < 1 || c.CleanupIntervalHours > 720 {
 		return fmt.Errorf("invalid cleanup_interval_hours")
@@ -251,6 +250,11 @@ func LoadConfig(dataDir string) Config {
 			continue
 		}
 		_ = c.Apply(strings.TrimSpace(k), strings.TrimSpace(v))
+	}
+	// v1.0.18 and earlier allowed HTTPS MITM. Upgrades must fall back to
+	// SNI-only filtering; no certificate or private key is used anymore.
+	if c.HTTPSMode == "mitm" {
+		c.HTTPSMode = "sni"
 	}
 	return c
 }

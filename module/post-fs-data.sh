@@ -1,6 +1,6 @@
 #!/system/bin/sh
-# NoAd post-fs-data stage: prepare data, then bind-mount hosts and the merged
-# system CA store before zygote and apps start.
+# NoAd post-fs-data stage: prepare data, then bind-mount hosts before zygote
+# and apps start.
 
 MODDIR="${0%/*}"
 DATA="${NOAD_DATA_DIR:-/data/adb/noad}"

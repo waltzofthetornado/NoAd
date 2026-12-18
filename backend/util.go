@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	Version          = "1.0.18"
+	Version          = "1.0.19"
 	DefaultDataDir   = "/data/adb/noad"
 	DefaultModuleDir = "/data/adb/modules/noad"
 
@@ -53,11 +53,9 @@ func envModuleDir() string {
 func ensureDirs(dataDir string) error {
 	dirs := []string{
 		dataDir,
-		filepath.Join(dataDir, "certs"),
 		filepath.Join(dataDir, "state"),
 		filepath.Join(dataDir, "run"),
 		filepath.Join(dataDir, "log"),
-		filepath.Join(dataDir, "ca-store"),
 		filepath.Join(dataDir, "source-cache"),
 	}
 	for _, d := range dirs {
@@ -65,7 +63,6 @@ func ensureDirs(dataDir string) error {
 			return err
 		}
 	}
-	_ = os.Chmod(filepath.Join(dataDir, "certs"), 0700)
 	_ = os.Chmod(filepath.Join(dataDir, "state"), 0700)
 	_ = os.Chmod(filepath.Join(dataDir, "run"), 0700)
 	_ = os.Chmod(dataDir, 0755)

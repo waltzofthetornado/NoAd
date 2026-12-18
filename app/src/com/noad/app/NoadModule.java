@@ -119,10 +119,6 @@ final class NoadModule {
         runCtl("clean-now", null, 240, callback);
     }
 
-    static void exportCA(JsonCallback callback) {
-        runCtl("export-ca", null, 90, callback);
-    }
-
     static void fetchLog(String file, JsonCallback callback) {
         if (file == null || !file.matches("[0-9A-Za-z._-]+")) {
             callback.onJson(null, "无效的日志文件");
@@ -136,7 +132,7 @@ final class NoadModule {
     }
 
     static void saveRules(Context context, String customHosts, String allowlist,
-                          String urlRules, String bypass, JsonCallback callback) {
+                          JsonCallback callback) {
         try {
             File dir = context.getCacheDir();
             if (!dir.exists() && !dir.mkdirs()) {
@@ -145,15 +141,10 @@ final class NoadModule {
             }
             File customFile = new File(dir, "noad-custom-hosts.txt");
             File allowFile = new File(dir, "noad-allowlist.txt");
-            File urlFile = new File(dir, "noad-url-rules.txt");
-            File bypassFile = new File(dir, "noad-https-bypass.txt");
             writeText(customFile, customHosts);
             writeText(allowFile, allowlist);
-            writeText(urlFile, urlRules);
-            writeText(bypassFile, bypass);
             runCtl("rules-install", new String[]{
-                    customFile.getAbsolutePath(), allowFile.getAbsolutePath(),
-                    urlFile.getAbsolutePath(), bypassFile.getAbsolutePath()
+                    customFile.getAbsolutePath(), allowFile.getAbsolutePath()
             }, 240, callback);
         } catch (Exception e) {
             callback.onJson(null, "写入临时规则文件失败：" + e.getMessage());

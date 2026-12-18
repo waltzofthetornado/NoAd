@@ -12,7 +12,7 @@ fi
 
 ui_print " "
 ui_print "  NoAd · 系统级去广告"
-ui_print "  Hosts / DNS / HTTPS 解密过滤 / 广告缓存定时清理"
+ui_print "  Hosts / DNS / HTTPS SNI 过滤 / 广告缓存定时清理"
 ui_print " "
 
 MODDIR="${MODPATH:-${MODDIR:-/data/adb/modules/noad}}"
@@ -54,8 +54,8 @@ else
 fi
 chmod 0755 "$MODDIR/bin/$ABI/noad" "$MODDIR/scripts/"*.sh "$MODDIR"/*.sh 2>/dev/null
 
-# Initialise runtime data and generate this installation's CA. A failure here
-# is not fatal: post-fs-data.sh retries the same init-data.sh on first boot.
+# Initialise runtime data. A failure here is not fatal: post-fs-data.sh
+# retries the same init-data.sh on first boot.
 mkdir -p "$DATA/log" 2>/dev/null
 if [ -d "$DATA/log" ]; then
   sh "$MODDIR/scripts/init-data.sh" "$MODDIR" >> "$DATA/log/install.log" 2>&1
@@ -68,12 +68,6 @@ if [ -f "$DATA/hosts" ]; then
 else
   ui_print "! 规则库将在首次开机时初始化"
 fi
-if [ -f "$DATA/certs/ca.crt" ]; then
-  ui_print "- 已生成独立 Root CA（仅保存在本机）"
-else
-  ui_print "! CA 将在首次开机时生成"
-fi
-
 if [ -f "$MODDIR/scripts/install-apk.sh" ]; then
   if sh "$MODDIR/scripts/install-apk.sh" "$MODDIR"; then
     ui_print "- 设置应用已安装/更新"
@@ -84,6 +78,6 @@ fi
 
 ui_print "- 设置应用 NoAd 已内置为系统应用，重启后自动出现在桌面"
 ui_print "- 默认模式: Hosts + DNS + HTTPS 域名拦截 + 每 24 小时清理广告缓存"
-ui_print "- HTTPS 解密过滤默认关闭，可在 NoAd App 中按需开启（可能影响证书固定应用）"
+ui_print "- 不安装 CA、不解密 HTTPS；HTTPS 仅按 TLS SNI 做域名拦截"
 ui_print "- 安装完成后请重启设备"
 ui_print " "

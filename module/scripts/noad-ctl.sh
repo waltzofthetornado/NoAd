@@ -61,8 +61,12 @@ case "$1" in
     exec "$BIN" rules get
     ;;
   rules-install)
-    [ "$#" -eq 5 ] || fail "usage: rules-install HOSTS ALLOW URL BYPASS"
-    "$BIN" rules install --custom-hosts "$2" --allowlist "$3" --url-rules "$4" --bypass "$5"
+    # Keep accepting the legacy four-file call from older app builds; URL rules
+    # and the MITM bypass list are ignored after v1.0.19.
+    if [ "$#" -ne 3 ] && [ "$#" -ne 5 ]; then
+      fail "usage: rules-install HOSTS ALLOW"
+    fi
+    "$BIN" rules install --custom-hosts "$2" --allowlist "$3"
     rc=$?
     [ "$rc" -eq 0 ] && notify_daemon
     exit "$rc"
@@ -93,13 +97,6 @@ case "$1" in
   logs-get)
     [ "$#" -eq 2 ] || fail "usage: logs-get FILE"
     exec "$BIN" logs tail --file "$2" --lines 2000
-    ;;
-  ca-info)
-    exec "$BIN" ca info
-    ;;
-  export-ca)
-    "$BIN" ca export --dest "/sdcard/Download/NoAd-CA.crt"
-    exit $?
     ;;
   version)
     exec "$BIN" version

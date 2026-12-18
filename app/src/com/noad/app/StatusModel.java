@@ -17,7 +17,6 @@ final class StatusModel {
     Hosts hosts = new Hosts();
     int appExcludeCount;
     Cleanup cleanup = new Cleanup();
-    CertInfo ca = new CertInfo();
 
     static final class Config {
         boolean enabled = true;
@@ -43,21 +42,16 @@ final class StatusModel {
         boolean appExcludePaused;
         String appExcludeError = "";
         String httpsModeEffective = "off";
-        String httpsModeConfig = "sni";
         String firewallError = "";
         String dnsError = "";
         String httpsError = "";
         String hostsError = "";
-        String caError = "";
-        String urlRulesError = "";
     }
 
     static final class Stats {
         long dnsQueries;
         long dnsBlocked;
         long httpsBlocked;
-        long httpsInspected;
-        long httpBlocked;
     }
 
     static final class Hosts {
@@ -80,16 +74,6 @@ final class StatusModel {
         long totalDeletedFiles;
         long totalRuns;
         String lastError = "";
-    }
-
-    static final class CertInfo {
-        boolean exists;
-        boolean trusted;
-        boolean userTrusted;
-        String fingerprint = "";
-        String subject = "";
-        String hash = "";
-        long notAfter;
     }
 
     static StatusModel parse(JSONObject o) {
@@ -142,13 +126,10 @@ final class StatusModel {
             s.runtime.appExcludePaused = r.optBoolean("app_exclude_paused", false);
             s.runtime.appExcludeError = r.optString("app_exclude_error", "");
             s.runtime.httpsModeEffective = r.optString("https_mode_effective", "off");
-            s.runtime.httpsModeConfig = r.optString("https_mode_config", s.config.httpsMode);
             s.runtime.firewallError = r.optString("firewall_error", "");
             s.runtime.dnsError = r.optString("dns_error", "");
             s.runtime.httpsError = r.optString("https_error", "");
             s.runtime.hostsError = r.optString("hosts_error", "");
-            s.runtime.caError = r.optString("ca_error", "");
-            s.runtime.urlRulesError = r.optString("url_rules_error", "");
         }
 
         JSONObject st = o.optJSONObject("stats");
@@ -158,8 +139,6 @@ final class StatusModel {
                 s.stats.dnsQueries = today.optLong("dns_queries", 0);
                 s.stats.dnsBlocked = today.optLong("dns_blocked", 0);
                 s.stats.httpsBlocked = today.optLong("https_blocked", 0);
-                s.stats.httpsInspected = today.optLong("https_inspected", 0);
-                s.stats.httpBlocked = today.optLong("http_blocked", 0);
             }
         }
 
@@ -189,16 +168,6 @@ final class StatusModel {
 
         s.appExcludeCount = o.optInt("app_exclude_count", 0);
 
-        JSONObject ca = o.optJSONObject("ca");
-        if (ca != null) {
-            s.ca.exists = ca.optBoolean("exists", false);
-            s.ca.trusted = ca.optBoolean("trusted", false);
-            s.ca.userTrusted = ca.optBoolean("user_trusted", false);
-            s.ca.fingerprint = ca.optString("fingerprint_sha256", "");
-            s.ca.subject = ca.optString("subject", "");
-            s.ca.hash = ca.optString("subject_hash", "");
-            s.ca.notAfter = ca.optLong("not_after", 0);
-        }
         return s;
     }
 
@@ -218,12 +187,10 @@ final class StatusModel {
     String runtimeErrors() {
         StringBuilder sb = new StringBuilder();
         appendError(sb, runtime.hostsError);
-        appendError(sb, runtime.caError);
         appendError(sb, runtime.dnsError);
         appendError(sb, runtime.httpsError);
         appendError(sb, runtime.firewallError);
         appendError(sb, runtime.appExcludeError);
-        appendError(sb, runtime.urlRulesError);
         appendError(sb, cleanup.lastError);
         return sb.toString();
     }
