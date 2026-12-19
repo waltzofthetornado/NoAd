@@ -22,6 +22,33 @@ cp -a docs "$STAGE/" 2>/dev/null || true
 mkdir -p "$STAGE/licenses"
 cp -a "$ROOT/licenses/." "$STAGE/licenses/" 2>/dev/null || true
 
+# Windows checkouts can contain CRLF even when the repository stores LF.
+# Normalize text files before zipping so customize.sh and helpers always run
+# with a POSIX shell; never ship CRLF in module scripts.
+python3 - "$STAGE" <<'PY'
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+suffixes = {".sh", ".prop", ".conf", ".txt", ".md", ".json", ".xml"}
+names = {"hosts.base", "hosts.clean"}
+for path in root.rglob("*"):
+    if not path.is_file():
+        continue
+    if path.suffix.lower() not in suffixes and path.name not in names:
+        continue
+    data = path.read_bytes()
+    normalized = data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    if normalized != data:
+        path.write_bytes(normalized)
+PY
+
+# Catch packaging regressions early: shell scripts and module.prop must be LF.
+if grep -rIl --include='*.sh' --include='*.prop' $'\r' "$STAGE" 2>/dev/null; then
+  echo "error: CRLF found in packaged module scripts" >&2
+  exit 1
+fi
+
 # Permissions must be right inside the zip (Magisk preserves them).
 find "$STAGE" -type d -exec chmod 0755 {} +
 find "$STAGE" -type f -exec chmod 0644 {} +

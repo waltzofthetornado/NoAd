@@ -8,7 +8,7 @@
 
 **NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤**，可按应用排除 DNS 透明过滤，并每 24 小时清理一次应用缓存里的广告 SDK 数据。DNS 过滤由 AdBlock Pro（`abp-dns`）核心提供。刷入时和开机后，模块会自动安装/更新名为 **NoAd** 的 Material 3 风格、黑白灰配色设置应用，无需手动安装；重启后它也会作为系统应用出现。
 
-> 版本 1.1.1 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.1.2 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -34,7 +34,7 @@
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.1.1.zip`（本仓库 Releases，或自行执行构建脚本生成）。
+1. 下载发布包 `NoAd-v1.1.2.zip`（本仓库 Releases，或自行执行构建脚本生成）。
 2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
 3. 安装完成后 **重启设备**。刷入脚本会尝试通过 `pm install -r` 立即安装/更新内置 NoAd 设置应用；若刷入环境无法使用 `pm`，开机的 `service.sh` 会自动重试，日志在 `/data/adb/noad/log/apk-install.log`。
 4. 桌面会出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
@@ -267,7 +267,7 @@ cd backend && go test ./...
 cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .
 
 # 生成 App 更新清单（发布时上传为 update.json）
-tools/make_update_manifest.py --tag v1.1.1 --notes release-notes-v1.1.1.md --dist dist
+tools/make_update_manifest.py --tag v1.1.2 --notes release-notes-v1.1.2.md --dist dist
 
 # 离线重算内置 hosts 基础表（使用 assets/ 中的快照）
 tools/rebuild_base_hosts.sh
@@ -278,7 +278,7 @@ tools/rebuild_base_hosts.sh
 - App 的版本检查优先读取发布资产 `update.json`，不会请求 `api.github.com`；发布新版本时需使用 `tools/make_update_manifest.py` 生成该文件并上传到对应 GitHub Release，同时上传 `SHA256SUMS-<tag>.txt` 供旧版本回退校验。
 - 构建脚本面向 Linux/macOS 主机。如果 Android build-tools 只有 x86_64 二进制而主机是 ARM64，可用 `qemu-x86_64-static` 包装 `aapt2` 和 `zipalign`，并通过环境变量传给 `build_apk.sh`；普通 x86_64 主机可直接使用 SDK 的 build-tools。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建；Material 3 风格由项目内自绘组件实现（顶部应用栏、Material 开关、对话框、底部操作表、卡片与行动区），不引入 Material Components 库。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `122` / `1.1.1`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.1.1`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `123` / `1.1.2`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.1.2`。
 
 ### 目录结构
 
@@ -315,7 +315,7 @@ tools/rebuild_base_hosts.sh
 
 - 后端自动化测试（`go test ./...`）覆盖：域名解析/规则严格校验/白名单优先级、hosts 离线构建、hosts 被 bind mount 占用时的原地更新回退、hosts 失败日志、日志尾部读取/路径校验与日志汇总、规则集订阅迁移/校验/保存、规则集分类（拦截/放行）、规则集独立缓存及删除/停用后的即时重建、缓存清理安全边界、VPN 接口/所属包与 UID 识别、排除应用包名校验、UID 解析后备、防火墙绕过规则、广告缓存识别与真实临时目录清理、AdBlock Pro 核心规则加载/后缀与放行优先级、核心 DNS 服务端拦截（IP 模式）与上游转发、规则命中日志。
 - 真实规则源下载测试（`NOAD_NET_TEST=1`）覆盖了 AdAway 拉取与合并；生产默认源中的 1Hosts jsDelivr/GitHub 镜像逻辑与其一致。
-- v1.1.1 已通过后端三架构交叉编译、`go vet`、AdBlock Pro 核心 DNS 冒烟测试，以及 App 的 `aapt2`/`javac`/`d8` 构建；签名 APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。签名密钥不随仓库分发。
+- v1.1.2 已通过后端三架构交叉编译、自动化测试、AdBlock Pro 核心 DNS 冒烟测试，以及 App 的 `aapt2`/`javac`/`d8` 构建；签名 APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。模块打包阶段会归一化文本换行并校验，防止 Windows 工作区产生的 CRLF 脚本进入发布包；发布包内所有 `.sh` 脚本已用 `sh -n` 检查。签名密钥不随仓库分发。
 - 模块 ZIP 已通过完整性检查。
 - **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 自动安装 APK → 重启 → 桌面 App 启动”的端到端验证，也未在真机上验证 App 内更新包下载与保存、运行日志三页汇总与快捷添加规则、订阅页网络流程、拦截/放行分类导入与放行规则网络流程、VPN / 加速器共存、排除应用页面，以及 hosts 挂载失败后的卸载重试逻辑。zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
 
@@ -340,6 +340,7 @@ tools/rebuild_base_hosts.sh
 
 ## 更新日志
 
+- **v1.1.2**（2026-12-19）：修复 v1.1.1 模块包中所有 `.sh` 脚本被错误打包为 CRLF（Windows 换行）导致 SukiSU/Magisk 刷入时 `customize.sh` 语法错误的问题。发布包中的模块脚本、配置与文档现统一为 LF；打包脚本新增换行归一化与 CRLF 校验，并添加 `.gitattributes` 固定文本文件使用 LF。功能与 v1.1.1 相同，版本号提升到 1.1.2（versionCode 123）。
 - **v1.1.1**（2026-12-19）：移除 HTTPS 过滤（含 TLS SNI、HTTP 本地代理、相关配置/统计/界面入口）；仅保留 Hosts 与 DNS 过滤。DNS 过滤改用 AdBlock Pro `abp-dns` 核心（规则引擎、DNS 服务端、上游客户端与缓存）。App 重构为 Material 3 底部导航（`防护 / 规则 / 更多`）：首页只保留状态卡与防护开关，规则管理/订阅/排除应用集中到“规则”页，统计、运行日志、关于与更新集中到“更多”页；保留各页滚动位置和返回键回首页行为。
 - **v1.0.20**（2026-12-18）：运行日志页精简为“规则 / 清理 / 应用”三个标签页，原“命中”更名为“规则”；后台守护进程、Hosts 规则、挂载、APK 安装、初始化等日志全部汇总显示在“应用”页，并新增规则页快捷添加放行规则（白名单）与拦截规则（自定义 Hosts）功能。
 - **v1.0.19**（2026-12-18）：删除需要证书的 HTTPS 解密功能。App 移除 HTTPS 模式选择、HTTPS URL 规则/解密绕过编辑、CA 导出与 CA 状态；HTTPS 过滤固定为关闭/SNI 域名拦截，后台拒绝 `https_mode=mitm` 并在读取旧配置时回退为 `sni`。停止生成、挂载和导出 CA，移除旧 URL 规则与绕过列表的默认文件和使用路径；升级时清理旧 CA 私钥、系统挂载、用户证书库中的 NoAd 中间 CA、自动回退状态及 URL/绕过文件。保留了 Hosts、DNS、HTTPS SNI 域名拦截、排除应用、VPN 兼容、规则集订阅、缓存清理与日志功能，App 同步移除对应的规则编辑与统计项。
