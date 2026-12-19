@@ -33,10 +33,12 @@ import java.util.concurrent.TimeUnit;
 /** Main NoAd settings screen. UI is built in code and follows Material 3 settings conventions. */
 public class MainActivity extends Activity {
     private static final int REQ_RULES = 41;
-    private static final int TAB_PROTECTION = 0;
-    private static final int TAB_RULES = 1;
-    private static final int TAB_MORE = 2;
-    private static final int TAB_COUNT = 3;
+    static final int TAB_PROTECTION = 0;
+    static final int TAB_RULES = 1;
+    static final int TAB_LOGS = 2;
+    static final int TAB_MORE = 3;
+    static final int TAB_COUNT = 4;
+    static final String EXTRA_SELECTED_TAB = "selected_tab";
     private static final String STATE_SELECTED_TAB = "selected_tab";
 
     private LinearLayout root;
@@ -61,12 +63,30 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         if (savedInstanceState != null) {
-            currentTab = clampTab(savedInstanceState.getInt(STATE_SELECTED_TAB, TAB_PROTECTION));
+            int saved = savedInstanceState.getInt(STATE_SELECTED_TAB, TAB_PROTECTION);
+            // Older builds used index 2 for "More"; the new logs entry is an
+            // Activity, so a stored index 2 is a stale More tab.
+            currentTab = saved == TAB_LOGS ? TAB_MORE : clampTab(saved);
+        }
+        int requestedTab = getIntent().getIntExtra(EXTRA_SELECTED_TAB, -1);
+        if (requestedTab >= 0 && requestedTab != TAB_LOGS && requestedTab < TAB_COUNT) {
+            currentTab = requestedTab;
         }
         Ui.applySystemBars(this);
         AppLog.i("ui", "MainActivity 已创建");
         buildRoot();
         reloadStatus(false);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        int requested = intent.getIntExtra(EXTRA_SELECTED_TAB, -1);
+        if (requested < 0 || requested >= TAB_COUNT || requested == TAB_LOGS) return;
+        currentTab = clampTab(requested);
+        pendingScrollY = tabScrollY[currentTab];
+        if (status != null) render();
     }
 
     @Override
@@ -128,8 +148,9 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         navigationBar = new MaterialNavigationBar(this,
-                new String[]{"防护", "规则", "更多"},
-                new int[]{R.drawable.ic_shield, R.drawable.ic_rules, R.drawable.ic_more},
+                new String[]{"防护", "规则", "日志", "更多"},
+                new int[]{R.drawable.ic_shield, R.drawable.ic_rules,
+                        R.drawable.ic_log, R.drawable.ic_more},
                 currentTab,
                 this::selectTab);
         root.addView(navigationBar, new LinearLayout.LayoutParams(
@@ -198,7 +219,6 @@ public class MainActivity extends Activity {
                 case TAB_MORE:
                     addWarnings();
                     addStatsSection();
-                    addMaintenanceSection();
                     addAbout();
                     addFooter();
                     break;
@@ -217,6 +237,11 @@ public class MainActivity extends Activity {
     }
 
     private void selectTab(int index) {
+        if (index == TAB_LOGS) {
+            if (!canMaintain()) return;
+            startActivity(new Intent(this, LogsActivity.class));
+            return;
+        }
         int next = clampTab(index);
         if (next == currentTab) {
             if (scrollView != null) scrollView.smoothScrollTo(0, 0);
@@ -509,6 +534,13 @@ public class MainActivity extends Activity {
                 v -> startForMaintain(AppExcludeActivity.class)), true);
         content.addView(dnsCard);
 
+        content.addView(Ui.sectionLabel(this, "域名工具"));
+        LinearLayout toolsCard = Ui.card(this);
+        addRow(toolsCard, Ui.row(this, R.drawable.ic_search, R.color.purple, "域名 AI 解析",
+                "配置 AI 模型 API，输入域名获取拦截 / 放行建议", null, true, maintain,
+                v -> startForMaintain(AiAnalyzeActivity.class)), true);
+        content.addView(toolsCard);
+
         addInfoNote("Hosts 规则对所有应用生效；排除应用只会绕过 DNS 透明过滤。");
     }
 
@@ -648,21 +680,6 @@ public class MainActivity extends Activity {
                 + " · 释放 " + bytes(status.cleanup.lastFreedBytes);
     }
 
-    private void addMaintenanceSection() {
-        content.addView(Ui.sectionLabel(this, "日志与诊断"));
-        LinearLayout card = Ui.card(this);
-        boolean maintain = canMaintain();
-
-        addRow(card, Ui.row(this, R.drawable.ic_log, R.color.purple, "运行日志",
-                "查看 DNS 规则命中、清理与应用/模块日志", null, true, maintain,
-                v -> {
-                    if (!canMaintain()) return;
-                    startActivity(new Intent(MainActivity.this, LogsActivity.class));
-                }), true);
-
-        content.addView(card);
-    }
-
     private void addStatsSection() {
         content.addView(Ui.sectionLabel(this, "今日统计"));
         LinearLayout card = Ui.card(this);
@@ -690,7 +707,7 @@ public class MainActivity extends Activity {
         LinearLayout card = Ui.card(this);
         String version = status.moduleVersion == null || status.moduleVersion.isEmpty() ? "" : " " + status.moduleVersion;
         addRow(card, Ui.row(this, R.drawable.ic_info, R.color.blue, "NoAd" + version,
-                "Magisk 模块 · Hosts / DNS 过滤（AdBlock Pro 核心）· 广告缓存清理", null, false, true, null), true);
+                "Magisk 模块 · Hosts / DNS 过滤（AdBlock Pro 核心）· 域名 AI 解析 · 广告缓存清理", null, false, true, null), true);
         addRow(card, Ui.row(this, R.drawable.ic_download, R.color.blue, "检查更新",
                 "从 GitHub Releases 下载更新包，随后手动刷入", null, true, canMaintain(),
                 v -> checkForUpdates()), false);
@@ -699,8 +716,8 @@ public class MainActivity extends Activity {
 
     private void addFooter() {
         TextView footer = Ui.text(this,
-                "NoAd 不上传任何应用数据。规则更新与规则集订阅只会访问你配置的地址；版本更新只会访问 GitHub Releases。\n"
-                        + "DNS 过滤由 AdBlock Pro（abp-dns）核心提供；Hosts 过滤与广告缓存清理保持独立开关。",
+                "NoAd 默认不上传应用数据；域名 AI 解析只在你主动点击后，把域名与提示内容发送到你配置的 AI API。\n"
+                        + "API Key 仅保存在本机应用私有存储。DNS 过滤由 AdBlock Pro（abp-dns）核心提供；Hosts 过滤与广告缓存清理保持独立开关。",
                 12f, R.color.tertiary, Ui.regular(this));
         footer.setGravity(Gravity.CENTER);
         footer.setLineSpacing(Ui.dp(this, 2f), 1f);

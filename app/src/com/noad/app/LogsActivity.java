@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.Editable;
@@ -66,6 +67,7 @@ public class LogsActivity extends Activity {
     private TextView searchCount;
     private TextView clearSearch;
     private LinearLayout quickAddBar;
+    private LinearLayout aiQuickBar;
     private EditText quickAddInput;
     private TextView quickAllowButton;
     private TextView quickBlockButton;
@@ -172,6 +174,22 @@ public class LogsActivity extends Activity {
         outer.addView(quickAddBar, quickLp);
         quickAddBar.setVisibility(View.GONE);
 
+        aiQuickBar = new LinearLayout(this);
+        aiQuickBar.setOrientation(LinearLayout.HORIZONTAL);
+        aiQuickBar.setGravity(Gravity.CENTER_VERTICAL);
+        aiQuickBar.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
+        TextView aiQuickButton = Ui.textButton(this, "AI 解析域名",
+                v -> openAiAnalysis());
+        aiQuickButton.setContentDescription("用 AI 解析上方输入的域名");
+        aiQuickBar.addView(aiQuickButton);
+        LinearLayout.LayoutParams aiLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        aiLp.leftMargin = Ui.dp(this, 8);
+        aiLp.rightMargin = Ui.dp(this, 8);
+        aiLp.topMargin = Ui.dp(this, 2);
+        outer.addView(aiQuickBar, aiLp);
+        aiQuickBar.setVisibility(View.GONE);
+
         LinearLayout searchBox = new LinearLayout(this);
         searchBox.setOrientation(LinearLayout.HORIZONTAL);
         searchBox.setGravity(Gravity.CENTER_VERTICAL);
@@ -276,6 +294,14 @@ public class LogsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         card.addView(logScroll);
 
+        MaterialNavigationBar bottomNav = new MaterialNavigationBar(this,
+                new String[]{"防护", "规则", "日志", "更多"},
+                new int[]{R.drawable.ic_shield, R.drawable.ic_rules,
+                        R.drawable.ic_log, R.drawable.ic_more},
+                MainActivity.TAB_LOGS,
+                this::selectMainTab);
+        outer.addView(bottomNav, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(outer);
         outer.setFocusableInTouchMode(true);
         outer.requestFocus();
@@ -293,6 +319,9 @@ public class LogsActivity extends Activity {
         }
         if (quickAddBar != null) {
             quickAddBar.setVisibility(activeTab == 0 ? View.VISIBLE : View.GONE);
+        }
+        if (aiQuickBar != null) {
+            aiQuickBar.setVisibility(activeTab == 0 ? View.VISIBLE : View.GONE);
         }
         updateNote();
         if (reload) loadCurrent();
@@ -601,6 +630,28 @@ public class LogsActivity extends Activity {
         String base = text == null ? "" : text.trim();
         if (base.isEmpty()) return line + "\n";
         return base + "\n" + line + "\n";
+    }
+
+    private void selectMainTab(int index) {
+        if (index == MainActivity.TAB_LOGS) {
+            if (logScroll != null) logScroll.scrollTo(0, 0);
+            return;
+        }
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.putExtra(MainActivity.EXTRA_SELECTED_TAB, index);
+        startActivity(intent);
+        finish();
+    }
+
+    private void openAiAnalysis() {
+        Intent intent = new Intent(this, AiAnalyzeActivity.class);
+        String domain = quickAddInput == null || quickAddInput.getText() == null
+                ? "" : quickAddInput.getText().toString().trim();
+        if (!domain.isEmpty()) {
+            intent.putExtra(AiAnalyzeActivity.EXTRA_DOMAIN, domain);
+        }
+        startActivity(intent);
     }
 
     private void showContent(String content, String emptyText) {

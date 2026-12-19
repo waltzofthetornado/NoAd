@@ -8,7 +8,7 @@
 
 **NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤**，可按应用排除 DNS 透明过滤，并每 24 小时清理一次应用缓存里的广告 SDK 数据。DNS 过滤由 AdBlock Pro（`abp-dns`）核心提供。刷入时和开机后，模块会自动安装/更新名为 **NoAd** 的 Material 3 风格、黑白灰配色设置应用，无需手动安装；重启后它也会作为系统应用出现。
 
-> 版本 1.1.2 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.2.0 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -17,7 +17,7 @@
 | 功能 | 说明 |
 | --- | --- |
 | Hosts 规则 | 内置 **204,528** 条广告/追踪域名（1Hosts Lite + AdAway 快照），以系统级 bind mount 覆盖 `/system/etc/hosts`，可随时开关。 |
-| 规则集订阅 | 在 App 内添加、编辑、启停外部规则集，分为**拦截规则**与**放行规则**两类，可在订阅页分别导入；每个规则集支持多个 HTTP/HTTPS 镜像地址。订阅页提供常用规则集：拦截规则（AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro）与放行规则（HaGeZi Allowlist Referral / URL Shortener）一键添加。每个规则集独立缓存，删除或停用后会立即重建生效规则。保存后按类别生成 `sources.txt` / `sources-allow.txt`，并可在订阅页立即更新规则。首次升级时从已有 `sources.txt` 自动迁移（旧订阅默认归为拦截规则）。 |
+| 规则集订阅 | 在 App 内添加、编辑、启停外部规则集，分为**拦截规则**与**放行规则**两类，可在订阅页分别导入；每个规则集支持多个 HTTP/HTTPS 镜像地址。订阅页不显示推荐列表；推荐规则集（AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro，以及 HaGeZi Allowlist Referral / URL Shortener）位于**导入规则集页面**底部的“推荐规则集”折叠菜单，点击“使用”填充表单后保存。每个规则集独立缓存，删除或停用后会立即重建生效规则。保存后按类别生成 `sources.txt` / `sources-allow.txt`，并可在订阅页立即更新规则。首次升级时从已有 `sources.txt` 自动迁移（旧订阅默认归为拦截规则）。 |
 | 远程规则更新 | 按规则集从 `sources.txt`（拦截）与 `sources-allow.txt`（放行）下载并更新各自的缓存；同一规则集内按顺序尝试镜像，远程失败时保留该规则集自己的旧缓存。活跃 Hosts 只合并当前启用拦截规则集的缓存，并从活跃 Hosts 中按后缀剔除放行规则命中的域名；放行规则同时写入供 DNS 判断使用的放行列表。默认每周自动更新一次，也可在 App 内立即更新。 |
 | DNS 过滤 | iptables 将本机 UDP/TCP 53 重定向到 `127.0.0.1:5353`；过滤由 **AdBlock Pro（abp-dns）核心**的规则引擎、DNS 服务端与上游客户端完成。命中规则时 A/AAAA 返回 `0.0.0.0`/`::`，其他类型返回空的 NOERROR；支持白名单、自定义上游、缓存、IPv4/IPv6 与 CNAME 链拦截。 |
 | VPN / 加速器兼容 | 自动检测 VPN 或加速器接口及其所属应用，按**所属应用 UID** 绕开 DNS 透明重定向（不再按整个 VPN 接口放行，避免误放行其他应用）；无法确定所属 UID 时暂停透明过滤并保留 Hosts 过滤。默认开启。 |
@@ -25,8 +25,9 @@
 | 广告缓存清理 | 每 24 小时扫描 `/data/user`、`/data/user_de`、`/data/media/*/Android/data` 中的 App `cache` 目录，只删除名称符合广告 SDK 特征的子目录/文件，不碰应用数据、数据库与普通缓存。 |
 | 定时可靠性 | 上次清理时间写入 `state/cleanup.json`；即使频繁重启，也不会出现“每次开机都清一次”，离线或错过后会在下一次守护进程检查时补做。 |
 | 故障安全 | 应用重定向前后用带 fwmark 的 DNS 请求自检；重定向后再用保留测试规则 `noad-selftest.invalid` 验证本地 DNS 链路。自检失败（离线、路由策略不兼容、防火墙链被清除等）会主动撤掉重定向；守护进程每 30 秒重试，并每 60 秒做一次运行期巡检。后台守护进程使用单实例锁，重复启动的实例会直接退出，不会争抢 `5353` 本地端口或清理当前实例已生效的重定向。 |
-| 设置 App | Material 3 风格、黑白灰配色：顶部应用栏、状态卡、分组卡片、Material 开关与对话框、底部操作表，以及 `防护 / 规则 / 更多` 底部导航。支持浅色/深色模式、Hosts 规则编辑、拦截/放行分类规则集订阅、排除应用、统计与运行日志。App 仅申请版本更新所需的 `INTERNET` 权限和读取已安装应用列表所需的 `QUERY_ALL_PACKAGES` 权限；所有系统操作通过 `su` 调用固定控制脚本。 |
-| 运行日志 | 更多页“运行日志”仅保留**规则**（`rule-matches.log`，逐条记录 DNS 规则命中与未命中）、**清理**（`clean.log`）与**应用**（App 日志与模块日志汇总）三个标签页。规则页提供域名输入框和“放行规则”“拦截规则”按钮，可直接添加白名单或 `0.0.0.0` 自定义 Hosts 规则；应用页汇总守护进程/启动、Hosts 规则、挂载、APK 安装、初始化等模块日志及 App 日志。规则/清理页最多 2000 行，应用页 App 日志最多 1000 行、每类模块日志最多 400 行；支持关键字搜索、清除、刷新与复制当前筛选结果。命中日志单文件达到 2 MiB 后自动轮换为 `.old`；日志会包含访问的域名，请勿随意公开分享。后端日志时间跟随 Android 系统时区显示（取不到系统时区时回退为北京时间）。 |
+| 设置 App | Material 3 风格、黑白灰配色：顶部应用栏、状态卡、分组卡片、Material 开关与对话框、底部操作表，以及 `防护 / 规则 / 日志 / 更多` 底部导航。支持浅色/深色模式、Hosts 规则编辑、拦截/放行分类规则集订阅、域名 AI 解析与 AI 模型 API 设置、排除应用、统计与运行日志。App 仅申请 `INTERNET`（版本更新、AI API 请求）和读取已安装应用列表所需的 `QUERY_ALL_PACKAGES` 权限；所有系统操作通过 `su` 调用固定控制脚本。 |
+| 运行日志 | 日志在底栏拥有独立入口（`日志`），进入后保留**规则**（`rule-matches.log`，逐条记录 DNS 规则命中与未命中）、**清理**（`clean.log`）与**应用**（App 日志与模块日志汇总）三个标签页。规则页提供域名输入框、“AI 解析域名”以及“放行规则”“拦截规则”按钮，可直接添加白名单或 `0.0.0.0` 自定义 Hosts 规则；应用页汇总守护进程/启动、Hosts 规则、挂载、APK 安装、初始化等模块日志及 App 日志。规则/清理页最多 2000 行，应用页 App 日志最多 1000 行、每类模块日志最多 400 行；支持关键字搜索、清除、刷新与复制当前筛选结果。命中日志单文件达到 2 MiB 后自动轮换为 `.old`；日志会包含访问的域名，请勿随意公开分享。后端日志时间跟随 Android 系统时区显示（取不到系统时区时回退为北京时间）。 |
+| 域名 AI 解析 | 在 `规则` 页的“域名 AI 解析”进入独立页面，输入域名或完整 URL，由用户配置的 OpenAI Chat Completions 兼容 API 分析广告/追踪风险；支持填写并保存 API 地址、模型名称与 API Key。解析结果仅供参考，可手动加入拦截或放行规则，**不会自动修改规则**。API Key 仅保存在 App 私有 SharedPreferences；只有点击解析时才会把域名与提示内容发送到该 API。 |
 | App 内更新 | 在 App 的“关于”中检查 GitHub Releases 最新版本：优先读取发布资产 `update.json`（不调用会限流的 GitHub API），缺失时回退到 `/releases/latest` 重定向；发现新版本时显示当前版本、最新版本、更新包和可滚动的更新说明。点击“下载更新包”校验 SHA-256 后保存到 `/sdcard/Download/NoAd/NoAd-<tag>.zip`；**不会自动安装**，请在 Magisk / KernelSU 中手动刷入并重启。 |
 | 自动安装设置 | 安装脚本与开机服务调用 `scripts/install-apk.sh`，通过 Android 包管理器 `pm install -r` 自动安装/更新内置 APK；已安装版本的 `versionCode` 不低于模块版本时跳过。日志写入 `/data/adb/noad/log/apk-install.log`，失败时由开机服务重试。 |
 
@@ -34,7 +35,7 @@
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.1.2.zip`（本仓库 Releases，或自行执行构建脚本生成）。
+1. 下载发布包 `NoAd-v1.2.0.zip`（本仓库 Releases，或自行执行构建脚本生成）。
 2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
 3. 安装完成后 **重启设备**。刷入脚本会尝试通过 `pm install -r` 立即安装/更新内置 NoAd 设置应用；若刷入环境无法使用 `pm`，开机的 `service.sh` 会自动重试，日志在 `/data/adb/noad/log/apk-install.log`。
 4. 桌面会出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
@@ -120,7 +121,7 @@
 ## App 使用
 
 - **顶部应用栏**：显示 NoAd 与刷新按钮；刷新会重新读取后台状态。
-- **底部导航**：分为 `防护`、`规则`、`更多` 三个一级页面；切换页面会保留各自滚动位置，再次点击当前页会回到顶部，返回键会先回到 `防护` 页。
+- **底部导航**：分为 `防护`、`规则`、`日志`、`更多` 四个一级入口。`日志` 是独立页面并保留同样的底栏；在日志页切换到其他入口会回到主界面。主界面会保留各页滚动位置，再次点击当前页会回到顶部，返回键会先回到 `防护` 页。
 - **保护状态卡**：总开关、Hosts/规则数量、当前启用的防护项和运行状态。
 - **防护**：
   - 顶部显示保护状态卡与运行警告。
@@ -131,15 +132,32 @@
   - 总开关关闭后，系统 hosts 切回干净版本，iptables 重定向全部撤销，定时清理暂停；配置会保留。
 - **规则**：
   - `Hosts 规则管理`：编辑自定义 Hosts 与域名白名单。
-  - `规则集订阅`：管理拦截/放行规则集与镜像；订阅页内按“拦截规则 / 放行规则”分组，并分别提供“立即更新全部规则”。
+  - `规则集订阅`：管理拦截/放行规则集与镜像；订阅页按“拦截规则 / 放行规则”分组，并分别提供导入入口和“立即更新全部规则”。推荐规则集不再显示在订阅页，而是在“导入”页底部的折叠菜单中。
   - `立即更新 Hosts 规则`：从 `sources.txt` 下载并合并规则。
   - `排除应用`：选择不经过 DNS 透明过滤的应用（Hosts 仍生效）。
+  - `域名 AI 解析`：进入独立页面，配置 AI 模型 API 并解析域名；解析结果可手动加入拦截或放行规则。
+- **日志**：
+  - 独立底部入口，进入后仅保留“规则”“清理”“应用”三个标签页。
+  - 规则页显示规则命中/未命中明细，可在顶部输入域名快捷添加放行规则（白名单）或拦截规则（自定义 Hosts），并可通过“AI 解析域名”使用上方输入的域名打开 AI 解析页。
+  - 应用页汇总 App 日志及守护进程/启动、Hosts 规则、挂载、APK 安装、初始化等模块日志。
+  - 规则与清理页最多显示 2000 行；应用页 App 日志最多 1000 行、每类模块日志最多 400 行。搜索框会实时筛选当前日志并显示匹配行数，点击“清除”可恢复完整内容；点击右上角“刷新”重新读取，卡片右上角“复制”可复制当前筛选结果。
 - **更多**：
   - `今日统计`：DNS 查询、DNS 拦截与累计清理释放的缓存。
-  - `运行日志`：仅保留“规则”“清理”“应用”三个标签页。规则页显示规则命中/未命中明细，并可在顶部输入域名快捷添加放行规则（白名单）或拦截规则（自定义 Hosts）；应用页汇总 App 日志及守护进程/启动、Hosts 规则、挂载、APK 安装、初始化等模块日志。规则/清理页最多 2000 行，应用页 App 日志 1000 行、每类模块日志 400 行。搜索框会实时筛选当前日志并显示匹配行数，点击“清除”可恢复完整内容；点击右上角“刷新”重新读取，卡片右上角“复制”可复制当前筛选结果。App 自己的日志位于应用私有目录 `files/logs/app.log`。
   - **关于**：显示模块版本；`检查更新` 优先读取发布资产 `update.json`（无该资产时回退到 `/releases/latest` 重定向，不调用 GitHub API）。发现新版本后显示当前版本、最新版本、更新包和可滚动的更新说明；点击“下载更新包”只会保存更新包到 `Download/NoAd`，不会自动安装。
 - 从规则相关页面返回后会自动刷新状态。
 - 支持深色模式（跟随系统）；整个 App 使用黑白灰配色，所有对话框、开关、卡片和底部操作表沿用 Material 3 组件样式。
+
+### 域名 AI 解析
+
+- 从 `规则` 页点击“域名 AI 解析”，或在日志页输入域名后点击“AI 解析域名”进入。
+- 支持填写并保存：
+  - **API 地址**：必须是 HTTPS，填写完整的 `/chat/completions` 地址（兼容 OpenAI Chat Completions，例如 OpenAI、DeepSeek 等）；
+  - **模型名称**：例如 `gpt-4o-mini`、`deepseek-chat`；
+  - **API Key**：以 `Authorization: Bearer` 发送，不需要认证的接口可以留空。
+- 页面会把域名提交给该 API，并请求返回 `suggestion`（block/allow/unknown）、`confidence`、`category` 与 `reason` 的 JSON；解析结果只作为建议，**不会自动修改规则**。
+- 结果卡片提供“加入拦截规则”和“加入放行规则”按钮；添加前仍会执行与日志页快捷添加相同的重复/白名单覆盖检查。
+- **隐私**：API Key 仅保存在 App 私有 SharedPreferences（应用数据目录内，不写入 `/data/adb/noad` 和日志）；只有用户点击解析时才把域名与提示内容发送到用户配置的 API。API 服务商的数据处理和计费由用户与其约定，请勿向不可信的服务提交敏感域名。
+- 仅支持 `https://` API；HTTP 明文地址会被拒绝，以避免 API Key 明文传输。
 
 ### 规则编辑器语法
 
@@ -204,7 +222,7 @@ sh /data/adb/modules/noad/scripts/noad-ctl.sh apply
 
 - 订阅配置由 App 的“规则集订阅”页面管理，保存在 `subscriptions.json`。每个规则集包含名称、一个或多个 URL、启用开关与分类 `category`（`block` 拦截规则 / `allow` 放行规则）；最多 64 个规则集，每个规则集最多 16 个地址。
 - 订阅页分为“拦截规则”和“放行规则”两组，每组各有独立的“导入”入口，可分别新增规则集；规则集编辑页提供“放行规则（白名单）”开关。放行规则按域名后缀生效，高于拦截规则，对 Hosts 与 DNS 过滤均生效。
-- “常用规则集”只保存第三方列表的订阅 URL，不内置规则内容；列表由第三方维护。拦截规则提供 AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro；放行规则提供 HaGeZi Allowlist Referral 与 HaGeZi Allowlist URL Shortener。若某个上游地址或镜像失效，可在规则集编辑页自行修改。
+- 推荐规则集只保存第三方列表的订阅 URL，不内置规则内容；列表由第三方维护。推荐列表位于“导入”页底部的折叠菜单（默认收起），点击“使用”会填充名称、订阅地址与规则类型，之后保存。拦截规则提供 AdAway、1Hosts Lite、StevenBlack Unified、HaGeZi Light / Normal / Pro；放行规则提供 HaGeZi Allowlist Referral 与 HaGeZi Allowlist URL Shortener。若某个上游地址或镜像失效，可在规则集编辑页自行修改。
 - 保存订阅后，后台会分别生成 `sources.txt`（启用的拦截规则）与 `sources-allow.txt`（启用的放行规则）：每个规则集写入一行注释（名称）和一行 URL（镜像用 `|` 分隔）。App 内的“立即更新全部规则”或 CLI 的 `update-hosts` 会按这两份列表下载；下载放行规则时写入 `allowlist.generated.txt`，并在重建 Hosts 时按后缀从拦截结果中剔除。
 - 兼容旧配置：如果 `subscriptions.json` 尚不存在，`subscriptions get` 和 App 页面会把现有 `sources.txt` 的每个源组迁移为“拦截规则”订阅项（名称自动推断为 AdAway、1Hosts Lite 或主机名），并从 `sources-allow.txt` 迁移“放行规则”项。首次保存后写入 `subscriptions.json`。
 - 停用的规则集保留在 `subscriptions.json` 中，但不会写入对应的 `sources*.txt`，也不参与下一次更新。
@@ -267,7 +285,7 @@ cd backend && go test ./...
 cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .
 
 # 生成 App 更新清单（发布时上传为 update.json）
-tools/make_update_manifest.py --tag v1.1.2 --notes release-notes-v1.1.2.md --dist dist
+tools/make_update_manifest.py --tag v1.2.0 --notes release-notes-v1.2.0.md --dist dist
 
 # 离线重算内置 hosts 基础表（使用 assets/ 中的快照）
 tools/rebuild_base_hosts.sh
@@ -278,7 +296,7 @@ tools/rebuild_base_hosts.sh
 - App 的版本检查优先读取发布资产 `update.json`，不会请求 `api.github.com`；发布新版本时需使用 `tools/make_update_manifest.py` 生成该文件并上传到对应 GitHub Release，同时上传 `SHA256SUMS-<tag>.txt` 供旧版本回退校验。
 - 构建脚本面向 Linux/macOS 主机。如果 Android build-tools 只有 x86_64 二进制而主机是 ARM64，可用 `qemu-x86_64-static` 包装 `aapt2` 和 `zipalign`，并通过环境变量传给 `build_apk.sh`；普通 x86_64 主机可直接使用 SDK 的 build-tools。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建；Material 3 风格由项目内自绘组件实现（顶部应用栏、Material 开关、对话框、底部操作表、卡片与行动区），不引入 Material Components 库。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `123` / `1.1.2`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.1.2`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `124` / `1.2.0`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.2.0`。
 
 ### 目录结构
 
@@ -315,9 +333,9 @@ tools/rebuild_base_hosts.sh
 
 - 后端自动化测试（`go test ./...`）覆盖：域名解析/规则严格校验/白名单优先级、hosts 离线构建、hosts 被 bind mount 占用时的原地更新回退、hosts 失败日志、日志尾部读取/路径校验与日志汇总、规则集订阅迁移/校验/保存、规则集分类（拦截/放行）、规则集独立缓存及删除/停用后的即时重建、缓存清理安全边界、VPN 接口/所属包与 UID 识别、排除应用包名校验、UID 解析后备、防火墙绕过规则、广告缓存识别与真实临时目录清理、AdBlock Pro 核心规则加载/后缀与放行优先级、核心 DNS 服务端拦截（IP 模式）与上游转发、规则命中日志。
 - 真实规则源下载测试（`NOAD_NET_TEST=1`）覆盖了 AdAway 拉取与合并；生产默认源中的 1Hosts jsDelivr/GitHub 镜像逻辑与其一致。
-- v1.1.2 已通过后端三架构交叉编译、自动化测试、AdBlock Pro 核心 DNS 冒烟测试，以及 App 的 `aapt2`/`javac`/`d8` 构建；签名 APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。模块打包阶段会归一化文本换行并校验，防止 Windows 工作区产生的 CRLF 脚本进入发布包；发布包内所有 `.sh` 脚本已用 `sh -n` 检查。签名密钥不随仓库分发。
+- v1.2.0 已通过后端三架构交叉编译、自动化测试、AdBlock Pro 核心 DNS 冒烟测试，以及 App 的 `aapt2`/`javac`/`d8` 构建；签名 APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。模块打包阶段会归一化文本换行并校验，防止 Windows 工作区产生的 CRLF 脚本进入发布包；发布包内所有 `.sh` 脚本已用 `sh -n` 检查。签名密钥不随仓库分发。
 - 模块 ZIP 已通过完整性检查。
-- **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 自动安装 APK → 重启 → 桌面 App 启动”的端到端验证，也未在真机上验证 App 内更新包下载与保存、运行日志三页汇总与快捷添加规则、订阅页网络流程、拦截/放行分类导入与放行规则网络流程、VPN / 加速器共存、排除应用页面，以及 hosts 挂载失败后的卸载重试逻辑。zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
+- **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 自动安装 APK → 重启 → 桌面 App 启动”的端到端验证，也未在真机上验证 App 内更新包下载与保存、运行日志三页汇总与快捷添加规则、订阅页网络流程、拦截/放行分类导入与放行规则网络流程、VPN / 加速器共存、排除应用页面，以及 hosts 挂载失败后的卸载重试逻辑；域名 AI 解析未使用真实 API Key 做在线调用验证。zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
 
 ---
 
@@ -327,6 +345,7 @@ tools/rebuild_base_hosts.sh
 - DNS 过滤只处理端口 53：Private DNS（DoT 853）、应用内 DoH、非标准 DNS 端口可绕过它；启用 VPN 兼容时，VPN 的 DNS 流量会被主动避让。
 - **排除应用**只绕过 NoAd 的 DNS 透明过滤，无法绕过系统级 Hosts 挂载；被排除的应用仍会按 Hosts 规则解析或拦截域名。排除依赖 `xt_owner`（owner match）与可识别的包名/UID 映射；UID 解析依次尝试 `packages.list`、`/proc` 数据和应用数据目录属主，仍无法解析时会在 App 中提示。有排除项且系统不支持 owner match 时会暂停透明过滤以保留连通性。
 - **不提供 HTTPS 过滤**：HTTPS 解密、证书、URL 路径规则、解密绕过和响应正文改写均不再提供；当前只有 Hosts 与 DNS 域名级拦截。
+- 域名 AI 解析依赖用户自己配置的 OpenAI Chat Completions 兼容 HTTPS API；不内置服务商与模型，不支持 HTTP API、自定义请求头或非兼容接口。解析结果仅为基于域名特征的启发式判断，不会自动修改规则；API 调用会把域名与提示发送给第三方服务。
 - 清理功能依赖目录/文件名的启发式匹配，可能漏掉用随机名/首字母缩写且不在特征表里的 SDK 缓存，也可能删除名为 `ads` 的普通缓存目录（仅限 `cache` 内）。可通过 `cleanup-skip.txt` 排除整包。不清理 `files/`、`databases/`、`shared_prefs/`。
 - 只过滤本机（OUTPUT）流量，不对热点/网络共享的其它设备做透明代理。
 - 设备若缺少 `iptables`/`ip6tables`、`xt_mark`、`SO_MARK` 权限或相关内核能力，DNS 重定向会被自动停用并在 App 中提示；Hosts 与清理仍可用。IPv6 netfilter 不可用时会退化为只过滤 IPv4；IPv6 DNS 监听不可用时不会安装 IPv6 重定向。VPN 兼容依赖可识别的接口名、`dumpsys`/`packages.list` 权限和 `xt_owner`（owner match）；无法确定 VPN 所属 UID 或缺少 owner match 时，启用 VPN 期间会暂停透明过滤。
@@ -340,6 +359,7 @@ tools/rebuild_base_hosts.sh
 
 ## 更新日志
 
+- **v1.2.0**（2026-12-19）：订阅页不再显示推荐规则集，改为在导入规则集页面底部的折叠菜单中查看并填充；新增“推荐使用”表单填充流程和最多 64 个规则集检查。底栏新增独立“日志”入口（`防护 / 规则 / 日志 / 更多`），日志页保留自身底栏并可切回其他主页面；移除“更多”页的重复日志入口。新增“域名 AI 解析”：支持输入并保存 OpenAI Chat Completions 兼容的 AI API 地址、模型名称与 API Key，解析域名风险并可将结果加入拦截/放行规则；API Key 仅保存在 App 私有存储，AI 状态不写入模块配置。规则页和日志页均提供 AI 解析入口。
 - **v1.1.2**（2026-12-19）：修复 v1.1.1 模块包中所有 `.sh` 脚本被错误打包为 CRLF（Windows 换行）导致 SukiSU/Magisk 刷入时 `customize.sh` 语法错误的问题。发布包中的模块脚本、配置与文档现统一为 LF；打包脚本新增换行归一化与 CRLF 校验，并添加 `.gitattributes` 固定文本文件使用 LF。功能与 v1.1.1 相同，版本号提升到 1.1.2（versionCode 123）。
 - **v1.1.1**（2026-12-19）：移除 HTTPS 过滤（含 TLS SNI、HTTP 本地代理、相关配置/统计/界面入口）；仅保留 Hosts 与 DNS 过滤。DNS 过滤改用 AdBlock Pro `abp-dns` 核心（规则引擎、DNS 服务端、上游客户端与缓存）。App 重构为 Material 3 底部导航（`防护 / 规则 / 更多`）：首页只保留状态卡与防护开关，规则管理/订阅/排除应用集中到“规则”页，统计、运行日志、关于与更新集中到“更多”页；保留各页滚动位置和返回键回首页行为。
 - **v1.0.20**（2026-12-18）：运行日志页精简为“规则 / 清理 / 应用”三个标签页，原“命中”更名为“规则”；后台守护进程、Hosts 规则、挂载、APK 安装、初始化等日志全部汇总显示在“应用”页，并新增规则页快捷添加放行规则（白名单）与拦截规则（自定义 Hosts）功能。

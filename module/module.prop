@@ -1,6 +1,6 @@
 id=noad
 name=NoAd
-version=1.1.2
-versionCode=123
+version=1.2.0
+versionCode=124
 author=NoAd
-description=系统级去广告：Hosts 规则 + DNS 过滤（AdBlock Pro 核心）+ VPN/加速器兼容 + 排除应用 + 外部拦截/放行规则集订阅 + 每 24 小时清理广告 SDK 缓存；不提供 HTTPS 过滤、不安装证书；运行日志精简为规则/清理/应用并支持规则快捷添加；刷入或开机时自动安装/更新 NoAd 设置应用（Material 3 风格，黑白灰配色）。
+description=系统级去广告：Hosts 规则 + DNS 过滤（AdBlock Pro 核心）+ 域名 AI 解析 + VPN/加速器兼容 + 排除应用 + 外部拦截/放行规则集订阅 + 每 24 小时清理广告 SDK 缓存；不提供 HTTPS 过滤、不安装证书；刷入或开机时自动安装/更新 NoAd 设置应用（Material 3 风格，黑白灰配色，底部含独立日志页）。

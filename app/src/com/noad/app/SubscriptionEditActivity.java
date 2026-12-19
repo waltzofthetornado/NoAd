@@ -16,6 +16,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -26,11 +27,17 @@ import java.util.Locale;
 
 /** Adds, edits or deletes one external hosts rule-set subscription. */
 public class SubscriptionEditActivity extends Activity {
+    private static final int MAX_SUBSCRIPTIONS = 64;
+
     private EditText nameEdit;
     private EditText urlsEdit;
     private MaterialSwitch allowSwitch;
     private MaterialSwitch enabledSwitch;
     private TextView saveButton;
+    private ScrollView scrollView;
+    private ImageView presetChevron;
+    private LinearLayout presetList;
+    private boolean presetMenuExpanded;
 
     private Dialog activeProgress;
     private int index = -1;
@@ -108,16 +115,16 @@ public class SubscriptionEditActivity extends Activity {
         topBar.addView(saveButton);
         outer.addView(topBar);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setClipToPadding(false);
-        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+        scrollView = new ScrollView(this);
+        scrollView.setFillViewport(true);
+        scrollView.setClipToPadding(false);
+        scrollView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scrollView.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(Ui.dp(this, 16), Ui.dp(this, 0), Ui.dp(this, 16), Ui.dp(this, 34));
-        scroll.addView(content, new ScrollView.LayoutParams(
+        scrollView.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         addFieldHeader(content, "名称", "显示在订阅列表中。留空时后台会根据订阅地址自动命名。");
@@ -171,6 +178,10 @@ public class SubscriptionEditActivity extends Activity {
         Ui.addRow(statusCard, statusRow, true);
         content.addView(statusCard);
 
+        if (isNew) {
+            addRecommendedMenu(content);
+        }
+
         if (!isNew) {
             LinearLayout deleteCard = Ui.card(this);
             LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(
@@ -207,9 +218,93 @@ public class SubscriptionEditActivity extends Activity {
         flp.topMargin = Ui.dp(this, 22);
         content.addView(footer, flp);
 
-        outer.addView(scroll);
+        outer.addView(scrollView);
         setContentView(outer);
         loaded = true;
+    }
+
+    private void addRecommendedMenu(LinearLayout content) {
+        LinearLayout card = Ui.card(this);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.topMargin = Ui.dp(this, 20);
+        card.setLayoutParams(cardLp);
+
+        presetChevron = Ui.iconView(this, R.drawable.ic_chevron_right,
+                Ui.color(this, R.color.tertiary), 20);
+        View header = Ui.row(this, R.drawable.ic_download, R.color.green,
+                "推荐规则集", "点击展开常用拦截 / 放行规则集",
+                presetChevron, false, true, v -> togglePresetMenu());
+        Ui.addRow(card, header, true);
+
+        presetList = new LinearLayout(this);
+        presetList.setOrientation(LinearLayout.VERTICAL);
+        presetList.setVisibility(View.GONE);
+
+        String[] categories = new String[]{SubscriptionCategories.BLOCK, SubscriptionCategories.ALLOW};
+        for (String category : categories) {
+            RulesetPresets.Preset[] presets = RulesetPresets.forCategory(category);
+            if (presets.length == 0) continue;
+            TextView heading = Ui.text(this, SubscriptionCategories.label(category),
+                    12.5f, R.color.secondary, Ui.medium(this));
+            heading.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 6));
+            presetList.addView(heading);
+            for (final RulesetPresets.Preset preset : presets) {
+                TextView action = Ui.text(this, "使用", 14f, R.color.blue, Ui.semibold(this));
+                action.setGravity(Gravity.CENTER);
+                action.setMinWidth(Ui.dp(this, 48));
+                action.setMinHeight(Ui.dp(this, 40));
+                action.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
+                int iconColor = SubscriptionCategories.ALLOW.equals(category)
+                        ? R.color.green : R.color.orange;
+                View row = Ui.row(this, R.drawable.ic_download, iconColor,
+                        preset.name, preset.description, action, false, true,
+                        v -> usePreset(preset));
+                Ui.addRow(presetList, row, presetList.getChildCount() == 0);
+            }
+        }
+        card.addView(presetList);
+        content.addView(card);
+    }
+
+    private void togglePresetMenu() {
+        if (presetList == null) return;
+        presetMenuExpanded = !presetMenuExpanded;
+        presetList.setVisibility(presetMenuExpanded ? View.VISIBLE : View.GONE);
+        if (presetChevron != null) {
+            presetChevron.animate().rotation(presetMenuExpanded ? 90f : 0f).setDuration(160).start();
+        }
+    }
+
+    private void usePreset(final RulesetPresets.Preset preset) {
+        if (preset == null || saving) return;
+        String currentName = text(nameEdit).trim();
+        String currentUrls = text(urlsEdit).trim();
+        if (!currentName.isEmpty() || !currentUrls.isEmpty()) {
+            MaterialDialog.showConfirm(this, "使用推荐规则集？",
+                    "将用“" + preset.name + "”替换当前填写的名称和订阅地址。",
+                    "替换", "取消", false, () -> fillPreset(preset));
+            return;
+        }
+        fillPreset(preset);
+    }
+
+    private void fillPreset(RulesetPresets.Preset preset) {
+        if (preset == null) return;
+        StringBuilder urls = new StringBuilder();
+        for (int i = 0; i < preset.urls.length; i++) {
+            if (i > 0) urls.append('\n');
+            urls.append(preset.urls[i]);
+        }
+        nameEdit.setText(preset.name);
+        urlsEdit.setText(urls.toString());
+        allowSwitch.setChecked(SubscriptionCategories.ALLOW.equals(preset.category), true);
+        enabledSwitch.setChecked(true, true);
+        togglePresetMenu();
+        if (scrollView != null) {
+            scrollView.post(() -> scrollView.smoothScrollTo(0, 0));
+        }
+        Toast.makeText(this, "已填充推荐规则集，请检查后保存", Toast.LENGTH_SHORT).show();
     }
 
     private void addFieldHeader(LinearLayout parent, String title, String description) {
@@ -346,6 +441,11 @@ public class SubscriptionEditActivity extends Activity {
             }
             JSONArray list = json.optJSONArray("subscriptions");
             if (list == null) list = new JSONArray();
+            if (isNew && list.length() >= MAX_SUBSCRIPTIONS) {
+                failSave("无法保存规则集",
+                        "最多只能保存 " + MAX_SUBSCRIPTIONS + " 个规则集，请先删除不用的规则集。");
+                return;
+            }
             JSONArray updated = new JSONArray();
             if (isNew) {
                 for (int i = 0; i < list.length(); i++) updated.put(list.opt(i));

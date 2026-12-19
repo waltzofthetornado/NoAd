@@ -54,6 +54,13 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".AiAnalyzeActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".LogsActivity"
             android:exported="false"
             android:parentActivityName=".MainActivity"
