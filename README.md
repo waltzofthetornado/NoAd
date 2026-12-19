@@ -315,8 +315,8 @@ tools/rebuild_base_hosts.sh
 
 - 后端自动化测试（`go test ./...`）覆盖：域名解析/规则严格校验/白名单优先级、hosts 离线构建、hosts 被 bind mount 占用时的原地更新回退、hosts 失败日志、日志尾部读取/路径校验与日志汇总、规则集订阅迁移/校验/保存、规则集分类（拦截/放行）、规则集独立缓存及删除/停用后的即时重建、缓存清理安全边界、VPN 接口/所属包与 UID 识别、排除应用包名校验、UID 解析后备、防火墙绕过规则、广告缓存识别与真实临时目录清理、AdBlock Pro 核心规则加载/后缀与放行优先级、核心 DNS 服务端拦截（IP 模式）与上游转发、规则命中日志。
 - 真实规则源下载测试（`NOAD_NET_TEST=1`）覆盖了 AdAway 拉取与合并；生产默认源中的 1Hosts jsDelivr/GitHub 镜像逻辑与其一致。
-- 本次源代码改动已通过后端三架构交叉编译、`go vet`、AdBlock Pro 核心 DNS 冒烟测试，以及 App 的 `aapt2`/`javac`/`d8` 编译验证；仓库不包含签名密钥，因此未重新生成可升级的签名 APK。上一发布版的 APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。
-- 模块 ZIP 已通过 `unzip -t` 完整性检查。
+- v1.0.21 已通过后端三架构交叉编译、`go vet`、AdBlock Pro 核心 DNS 冒烟测试，以及 App 的 `aapt2`/`javac`/`d8` 构建；签名 APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。签名密钥不随仓库分发。
+- 模块 ZIP 已通过完整性检查。
 - **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 自动安装 APK → 重启 → 桌面 App 启动”的端到端验证，也未在真机上验证 App 内更新包下载与保存、运行日志三页汇总与快捷添加规则、订阅页网络流程、拦截/放行分类导入与放行规则网络流程、VPN / 加速器共存、排除应用页面，以及 hosts 挂载失败后的卸载重试逻辑。zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
 
 ---
