@@ -13,8 +13,8 @@ const (
 	maxRuleLogBytes = 2 * 1024 * 1024
 )
 
-// RuleMatchLogger appends rule hit/miss decisions to a dedicated runtime log.
-// It is written by the DNS server and the HTTP/TLS proxy, so all access is
+// RuleMatchLogger appends DNS rule hit/miss decisions to a dedicated runtime
+// log. It is written by the AdBlock Pro DNS core hook, so all access is
 // serialized and logging failures never affect traffic handling.
 type RuleMatchLogger struct {
 	mu   sync.Mutex
@@ -97,18 +97,5 @@ func (l *RuleMatchLogger) Close() {
 		_ = l.file.Sync()
 		_ = l.file.Close()
 		l.file = nil
-	}
-}
-
-func hostMatchText(m HostMatch) string {
-	switch {
-	case m.AllowRule != "" && m.BlockRule != "":
-		return fmt.Sprintf("命中 白名单 规则=%q（同时命中 Hosts规则 规则=%q，白名单优先）", m.AllowRule, m.BlockRule)
-	case m.AllowRule != "":
-		return fmt.Sprintf("命中 白名单 规则=%q", m.AllowRule)
-	case m.BlockRule != "":
-		return fmt.Sprintf("命中 Hosts规则 规则=%q", m.BlockRule)
-	default:
-		return "未命中 Hosts规则/白名单"
 	}
 }

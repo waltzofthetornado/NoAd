@@ -61,8 +61,8 @@ case "$1" in
     exec "$BIN" rules get
     ;;
   rules-install)
-    # Keep accepting the legacy four-file call from older app builds; URL rules
-    # and the MITM bypass list are ignored after v1.0.19.
+    # Keep accepting the legacy four-file call from older app builds; HTTPS
+    # filtering and its rule files were removed.
     if [ "$#" -ne 3 ] && [ "$#" -ne 5 ]; then
       fail "usage: rules-install HOSTS ALLOW"
     fi

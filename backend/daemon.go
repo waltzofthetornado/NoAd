@@ -22,23 +22,19 @@ import (
 const daemonExitAlreadyRunning = 76
 
 type RuntimeState struct {
-	UpdatedAt          int64    `json:"updated_at"`
-	DaemonPID          int      `json:"daemon_pid"`
-	DNSActive          bool     `json:"dns_active"`
-	HTTPSActive        bool     `json:"https_active"`
-	HTTPSModeEffective string   `json:"https_mode_effective"`
-	HTTPSModeConfig    string   `json:"https_mode_config"`
-	VPNActive          bool     `json:"vpn_active,omitempty"`
-	VPNPaused          bool     `json:"vpn_paused,omitempty"`
-	VPNPackage         string   `json:"vpn_package,omitempty"`
-	VPNInterfaces      []string `json:"vpn_interfaces,omitempty"`
-	AppExcludePaused   bool     `json:"app_exclude_paused,omitempty"`
-	AppExcludeError    string   `json:"app_exclude_error,omitempty"`
-	FirewallOK         bool     `json:"firewall_ok"`
-	FirewallError      string   `json:"firewall_error,omitempty"`
-	DNSError           string   `json:"dns_error,omitempty"`
-	HTTPSError         string   `json:"https_error,omitempty"`
-	HostsError         string   `json:"hosts_error,omitempty"`
+	UpdatedAt        int64    `json:"updated_at"`
+	DaemonPID        int      `json:"daemon_pid"`
+	DNSActive        bool     `json:"dns_active"`
+	VPNActive        bool     `json:"vpn_active,omitempty"`
+	VPNPaused        bool     `json:"vpn_paused,omitempty"`
+	VPNPackage       string   `json:"vpn_package,omitempty"`
+	VPNInterfaces    []string `json:"vpn_interfaces,omitempty"`
+	AppExcludePaused bool     `json:"app_exclude_paused,omitempty"`
+	AppExcludeError  string   `json:"app_exclude_error,omitempty"`
+	FirewallOK       bool     `json:"firewall_ok"`
+	FirewallError    string   `json:"firewall_error,omitempty"`
+	DNSError         string   `json:"dns_error,omitempty"`
+	HostsError       string   `json:"hosts_error,omitempty"`
 }
 
 func runtimePath(dataDir string) string {
@@ -122,13 +118,12 @@ func cmdDaemon(args []string) int {
 		log.Printf("initial firewall cleanup: %v", err)
 	}
 
-	rt := RuntimeState{DaemonPID: os.Getpid(), HTTPSModeConfig: "off", HTTPSModeEffective: "off"}
+	rt := RuntimeState{DaemonPID: os.Getpid()}
 	writeRuntime(dd, rt)
 
 	started := time.Now()
 	lastNetSig := ""
 	var dnsSrv *DNSServer
-	var proxy *ProxyEngine
 	lastStatsSave := time.Time{}
 	lastCleanupCheck := time.Time{}
 	lastUpdateCheck := time.Time{}
@@ -158,21 +153,12 @@ func cmdDaemon(args []string) int {
 			dnsSrv.Close()
 			dnsSrv = nil
 		}
-		if proxy != nil {
-			proxy.Close()
-			proxy = nil
-		}
 		// Never leave redirects aimed at a half-reconfigured or stopped local
 		// listener. In particular, the pre-firewall self-test below can return
 		// before a new rule set is installed.
 		_ = fw.Cleanup()
 
-		rt = RuntimeState{
-			DaemonPID:          os.Getpid(),
-			HTTPSModeConfig:    cfg.HTTPSMode,
-			HTTPSModeEffective: "off",
-			FirewallOK:         false,
-		}
+		rt = RuntimeState{DaemonPID: os.Getpid(), FirewallOK: false}
 		if vpn.Active {
 			rt.VPNActive = true
 			rt.VPNPackage = vpn.Package
@@ -181,7 +167,7 @@ func cmdDaemon(args []string) int {
 		if appEx.Error != "" {
 			rt.AppExcludeError = appEx.Error
 		} else if len(appEx.Packages) > 0 && len(appEx.UIDs) == 0 {
-			rt.AppExcludeError = "排除应用尚未解析到 UID，无法为它们绕过 DNS/HTTPS 透明过滤"
+			rt.AppExcludeError = "排除应用尚未解析到 UID，无法为它们绕过 DNS 透明过滤"
 		}
 		// Make sure hosts state follows configuration. The helper is idempotent
 		// and is also called from post-fs-data.sh.
@@ -201,22 +187,12 @@ func cmdDaemon(args []string) int {
 
 		hostSet, hostErr := loadHostSet(dd)
 		if hostErr != nil {
-			rt.HTTPSError = "规则文件不可用: " + hostErr.Error()
 			rt.DNSError = "规则文件不可用: " + hostErr.Error()
 			_ = fw.Apply(FirewallSpec{})
 			writeRuntime(dd, rt)
 			return
 		}
-		// HTTPS URL rules and the certificate-based decryption path were
-		// removed in v1.0.19. Keep the HTTP host filter engine, but never feed
-		// it URL rules or MITM bypass entries.
-		rules := &URLRuleSet{}
-		bypass := []string(nil)
-		effective := cfg.HTTPSMode
-		if effective != "off" {
-			effective = "sni"
-		}
-		wantRedirect := cfg.DNSEnabled || effective != "off"
+		wantRedirect := cfg.DNSEnabled
 		vpnBypass := false
 		if wantRedirect && cfg.VPNCompat && vpn.Active {
 			vpnBypass = vpn.Package != "" && len(vpn.UIDs) > 0 && fw.ownerMatchSupported()
@@ -262,25 +238,12 @@ func cmdDaemon(args []string) int {
 				dnsStarted = true
 			}
 		}
-		httpsStarted := false
-		if effective != "off" {
-			eng, err := startProxyEngine(effective, cfg, hostSet, rules, bypass, stats, nil, ruleLog, dd)
-			if err != nil {
-				rt.HTTPSError = err.Error()
-				effective = "off"
-			} else {
-				proxy = eng
-				httpsStarted = true
-			}
-		}
 		rt.DNSActive = dnsStarted
-		rt.HTTPSActive = httpsStarted
-		rt.HTTPSModeEffective = effective
 
 		// Safety net 1: before installing any redirects, prove that marked
 		// upstream sockets can still reach the internet. If not (offline, or a
 		// routing policy that dislikes the fwmark), leave redirects off.
-		redirectWanted := dnsStarted || httpsStarted
+		redirectWanted := dnsStarted
 		if redirectWanted {
 			if err := testMarkedUpstream(cfg); err != nil {
 				rt.FirewallError = "网络自检未通过，重定向暂未启用：" + err.Error()
@@ -291,9 +254,7 @@ func cmdDaemon(args []string) int {
 			}
 		}
 		spec := FirewallSpec{
-			DNS: dnsStarted, HTTPS: httpsStarted,
-			DNS4: dnsStarted, DNS6: dnsStarted,
-			HTTPS4: httpsStarted, HTTPS6: httpsStarted,
+			DNS: dnsStarted, DNS4: dnsStarted, DNS6: dnsStarted && dnsSrv != nil && dnsSrv.IPv6Ready(),
 		}
 		if vpnBypass {
 			spec.VPNUIDs = append([]int(nil), vpn.UIDs...)
@@ -307,7 +268,7 @@ func cmdDaemon(args []string) int {
 		}
 		// Safety net 2: after installing redirects, verify the marked bypass
 		// still works. Without this, a missed bypass rule would make even our
-		// own upstream queries loop and take down DNS/HTTPS for the device.
+		// own upstream queries loop and take down DNS for the device.
 		if rt.FirewallOK && redirectWanted {
 			var selftestErr error
 			if err := testMarkedUpstream(cfg); err != nil {
@@ -323,20 +284,16 @@ func cmdDaemon(args []string) int {
 			}
 		}
 		writeRuntime(dd, rt)
-		log.Printf("reconcile: dns=%v https=%v(%s) firewall=%v hostsErr=%q", dnsStarted, httpsStarted, effective, rt.FirewallOK, rt.HostsError)
+		log.Printf("reconcile: dns=%v firewall=%v hostsErr=%q", dnsStarted, rt.FirewallOK, rt.HostsError)
 	}
 
 	shutdown := func() {
 		if dnsSrv != nil {
 			dnsSrv.Close()
 		}
-		if proxy != nil {
-			proxy.Close()
-		}
 		_ = fw.Cleanup()
 		_ = stats.SaveIfDirty()
 		rt.DNSActive = false
-		rt.HTTPSActive = false
 		rt.VPNActive = false
 		rt.VPNPaused = false
 		rt.VPNPackage = ""
@@ -344,7 +301,6 @@ func cmdDaemon(args []string) int {
 		rt.AppExcludePaused = false
 		rt.AppExcludeError = ""
 		rt.FirewallOK = false
-		rt.HTTPSModeEffective = "off"
 		writeRuntime(dd, rt)
 		removeDaemonPIDIfOwn(dd, os.Getpid())
 	}
@@ -400,20 +356,15 @@ func cmdDaemon(args []string) int {
 			rt.DNSError = dnsSrv.Err().Error()
 			reconcile(true)
 		}
-		if proxy != nil && proxy.Err() != nil {
-			rt.HTTPSError = proxy.Err().Error()
-			reconcile(true)
-		}
-
 		if !nextRetry.IsZero() && now.After(nextRetry) {
 			nextRetry = time.Time{}
 			reconcile(true)
 		}
-		if (!nextRetry.IsZero() || rt.FirewallError != "" || rt.DNSError != "" || rt.HTTPSError != "" || rt.HostsError != "") && cfg.Enabled {
+		if (!nextRetry.IsZero() || rt.FirewallError != "" || rt.DNSError != "" || rt.HostsError != "") && cfg.Enabled {
 			if nextRetry.IsZero() {
 				nextRetry = now.Add(30 * time.Second)
 			}
-		} else if rt.FirewallError == "" && rt.DNSError == "" && rt.HTTPSError == "" && rt.HostsError == "" {
+		} else if rt.FirewallError == "" && rt.DNSError == "" && rt.HostsError == "" {
 			nextRetry = time.Time{}
 		}
 
@@ -423,11 +374,11 @@ func cmdDaemon(args []string) int {
 		// Runtime safety watchdog: a network switch can change policy routing
 		// in ways a boot-time check cannot predict. If our marked upstream path
 		// stops working while redirects are active, take the redirects down
-		// before the user experiences broken DNS/HTTPS. The normal retry loop
+		// before the user experiences broken DNS. The normal retry loop
 		// will re-enable filtering once connectivity is healthy again.
 		if now.Sub(lastWatchdog) >= 60*time.Second {
 			lastWatchdog = now
-			if rt.FirewallOK && cfg.Enabled && (rt.DNSActive || rt.HTTPSActive) {
+			if rt.FirewallOK && cfg.Enabled && rt.DNSActive {
 				var selftestErr error
 				if err := testMarkedUpstream(cfg); err != nil {
 					selftestErr = err
@@ -493,8 +444,6 @@ func computeNetSignature(dataDir string, cfg Config, vpn VPNInfo, appExcludeSig 
 	b.WriteString(boolInt(cfg.Enabled))
 	b.WriteString(boolInt(cfg.HostsEnabled))
 	b.WriteString(boolInt(cfg.DNSEnabled))
-	b.WriteString(cfg.HTTPSMode)
-	b.WriteString("|")
 	b.WriteString(strings.Join(cfg.DNSUpstreams, " "))
 	b.WriteByte('|')
 	b.WriteString(boolInt(cfg.VPNCompat))

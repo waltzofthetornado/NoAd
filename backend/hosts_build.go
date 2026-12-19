@@ -19,8 +19,6 @@ const (
 	customHostsFileName    = "custom-hosts.txt"
 	allowlistFileName      = "allowlist.txt"
 	allowGeneratedFileName = "allowlist.generated.txt"
-	urlRulesFileName       = "url-rules.txt"
-	bypassFileName         = "https-bypass.txt"
 	sourcesFileName        = "sources.txt"
 	sourcesAllowFileName   = "sources-allow.txt"
 	cleanupSkipFileName    = "cleanup-skip.txt"

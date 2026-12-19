@@ -8,13 +8,8 @@ import (
 )
 
 type StatsCounts struct {
-	DNSQueries       int64 `json:"dns_queries"`
-	DNSBlocked       int64 `json:"dns_blocked"`
-	HTTPSConnections int64 `json:"https_connections"`
-	HTTPSBlocked     int64 `json:"https_blocked"`
-	HTTPSInspected   int64 `json:"https_inspected"`
-	HTTPRequests     int64 `json:"http_requests"`
-	HTTPBlocked      int64 `json:"http_blocked"`
+	DNSQueries int64 `json:"dns_queries"`
+	DNSBlocked int64 `json:"dns_blocked"`
 }
 
 type StatsData struct {
@@ -75,46 +70,6 @@ func (s *Stats) DNS(blocked bool) {
 			today.DNSBlocked++
 			total.DNSBlocked++
 		}
-	})
-}
-
-func (s *Stats) HTTPSConnection(blocked, inspected bool) {
-	s.add(func(today, total *StatsCounts) {
-		today.HTTPSConnections++
-		total.HTTPSConnections++
-		if blocked {
-			today.HTTPSBlocked++
-			total.HTTPSBlocked++
-		}
-		if inspected {
-			today.HTTPSInspected++
-			total.HTTPSInspected++
-		}
-	})
-}
-
-func (s *Stats) HTTPSBlockedOnly() {
-	s.add(func(today, total *StatsCounts) {
-		today.HTTPSBlocked++
-		total.HTTPSBlocked++
-	})
-}
-
-func (s *Stats) HTTPRequest(blocked bool) {
-	s.add(func(today, total *StatsCounts) {
-		today.HTTPRequests++
-		total.HTTPRequests++
-		if blocked {
-			today.HTTPBlocked++
-			total.HTTPBlocked++
-		}
-	})
-}
-
-func (s *Stats) HTTPBlockedOnly() {
-	s.add(func(today, total *StatsCounts) {
-		today.HTTPBlocked++
-		total.HTTPBlocked++
 	})
 }
 

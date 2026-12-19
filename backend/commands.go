@@ -53,8 +53,6 @@ func configValue(c Config, key string) (any, bool) {
 		return c.HostsEnabled, true
 	case "dns_enabled":
 		return c.DNSEnabled, true
-	case "https_mode":
-		return c.HTTPSMode, true
 	case "vpn_compat":
 		return c.VPNCompat, true
 	case "cleanup_enabled":
@@ -147,10 +145,6 @@ func cmdRules(args []string) int {
 		fs.SetOutput(os.Stderr)
 		customPath := fs.String("custom-hosts", "", "temp file with custom hosts rules")
 		allowPath := fs.String("allowlist", "", "temp file with allowlist domains")
-		// Legacy flags are accepted and ignored so older app builds can still
-		// save host rules after the URL-rule/decryption feature was removed.
-		_ = fs.String("url-rules", "", "ignored legacy flag")
-		_ = fs.String("bypass", "", "ignored legacy flag")
 		if err := fs.Parse(args[1:]); err != nil {
 			printJSON(map[string]any{"ok": false, "error": err.Error()})
 			return 1

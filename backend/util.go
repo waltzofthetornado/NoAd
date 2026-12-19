@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	Version          = "1.0.20"
+	Version          = "1.0.21"
 	DefaultDataDir   = "/data/adb/noad"
 	DefaultModuleDir = "/data/adb/modules/noad"
 
@@ -27,13 +27,8 @@ const (
 	// noadMark uses a high, otherwise-unused fwmark bit. Keeping the low 16 bits
 	// (netid) and bit 16 (explicit network selection) clear is important: the
 	// mark must not change Android's default network routing for our sockets.
-	noadMark      = 0x04000000
-	dnsLocalPort  = 5353
-	httpLocalPort = 18080
-	tlsLocalPort  = 18443
-
-	apexCAStore   = "/apex/com.android.conscrypt/cacerts"
-	systemCAStore = "/system/etc/security/cacerts"
+	noadMark     = 0x04000000
+	dnsLocalPort = 5353
 )
 
 func envDataDir() string {
@@ -262,11 +257,11 @@ func testMarkedUpstream(cfg Config) error {
 
 // testLocalDNSRedirect verifies the full local DNS path while redirects are
 // installed: an unmarked UDP query to a public upstream must be redirected to
-// our resolver, which answers the reserved name with 192.0.2.1. If iptables
+// our resolver, which answers the reserved self-test rule with 0.0.0.0. If iptables
 // rules were removed or the local resolver is unhealthy, the query would
 // bypass us or fail, and the caller can take redirects down safely.
 func testLocalDNSRedirect(cfg Config) error {
-	query, id := buildDNSQuery("noad-selftest.invalid", 1)
+	query, id := buildDNSQuery(dnsSelfTestName, 1)
 	upstreams := normalizeUpstreamList(cfg.DNSUpstreams)
 	d := net.Dialer{Timeout: 3 * time.Second}
 	c, err := d.Dial("udp", upstreamEndpoint(upstreams[0]))
@@ -291,7 +286,7 @@ func testLocalDNSRedirect(cfg Config) error {
 		return err
 	}
 	for _, ip := range ips {
-		if ip.Equal(net.IPv4(192, 0, 2, 1)) {
+		if ip.Equal(net.IPv4zero) {
 			return nil
 		}
 	}

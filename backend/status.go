@@ -80,11 +80,7 @@ func buildStatus() StatusOut {
 	out.Config = LoadConfig(dd)
 	out.DaemonRunning = false
 
-	rt := RuntimeState{
-		DaemonPID:          0,
-		HTTPSModeConfig:    out.Config.HTTPSMode,
-		HTTPSModeEffective: "off",
-	}
+	rt := RuntimeState{DaemonPID: 0}
 	if pid := readDaemonPID(dd); pid > 0 {
 		out.DaemonRunning = true
 		var diskRt RuntimeState

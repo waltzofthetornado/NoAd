@@ -213,48 +213,6 @@ func TestAllowSubscriptionOverridesBlockRules(t *testing.T) {
 	}
 }
 
-func TestExternalAllowBypassesURLRule(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "state"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	mustWrite(t, filepath.Join(dir, hostsBaseFileName),
-		"0.0.0.0 base.example.com\n0.0.0.0 allowed.example.com\n")
-	allow := Subscription{
-		Name:     "Allow",
-		URLs:     []string{"https://example.com/allow.txt"},
-		Enabled:  true,
-		Category: subscriptionCategoryAllow,
-	}
-	if _, err := SaveSubscriptions(dir, []Subscription{allow}); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeSourceCacheDomainsForCategory(
-		dir, subscriptionCategoryAllow, allow.URLs, []string{"allowed.example.com"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := markSourceCacheReady(dir); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := BuildHosts(dir, false); err != nil {
-		t.Fatal(err)
-	}
-	hs, err := loadHostSet(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rules, err := ParseURLRulesData([]byte("allowed.example.com/ad/*\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	eng := &ProxyEngine{hosts: hs, urlRules: &URLRuleSet{Rules: rules}}
-	req := httptest.NewRequest(http.MethodGet, "http://allowed.example.com/ad/1", nil)
-	meta := &connMeta{kind: "https", sni: "allowed.example.com"}
-	if eng.filterRequest(meta, "allowed.example.com", req, true) {
-		t.Fatal("external allow subscription did not bypass matching URL rule")
-	}
-}
-
 func TestBuildHostsFetchesBlockAndAllowSources(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "state"), 0755); err != nil {

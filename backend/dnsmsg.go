@@ -95,7 +95,8 @@ func dnsFlags(msg []byte) uint16 {
 }
 
 // syntheticDNSError builds an authoritative-looking negative response that
-// preserves the question. NXDOMAIN is used for blocked names.
+// preserves the question. It is used by test fakes and raw-DNS helpers; actual
+// filtered queries are answered by the AdBlock Pro DNS core.
 func syntheticDNSError(query []byte, rcode uint16) []byte {
 	if len(query) < 12 {
 		return nil
@@ -192,34 +193,4 @@ func parseDNSAnswers(msg []byte) ([]net.IP, error) {
 		off += rdlen
 	}
 	return ips, nil
-}
-
-func dnsNAMEFromQuery(query []byte) string {
-	q, err := parseDNSQuestion(query)
-	if err != nil {
-		return ""
-	}
-	return q.Name
-}
-
-// syntheticDNSAnswerA returns a positive A answer (TTL 0) used by the local
-// redirect self-test. The reserved name and 192.0.2.0/24 answer can never
-// collide with a real public record.
-func syntheticDNSAnswerA(query []byte, ip [4]byte) []byte {
-	if len(query) < 12 {
-		return nil
-	}
-	q, err := parseDNSQuestion(query)
-	if err != nil {
-		return syntheticDNSError(query, 1)
-	}
-	flags := uint16(0x8080) | (dnsFlags(query) & 0x0100) | (dnsFlags(query) & 0x0010)
-	out := make([]byte, 0, q.End+16)
-	out = append(out, query[:2]...)
-	out = append(out, byte(flags>>8), byte(flags))
-	out = append(out, 0, 1, 0, 1, 0, 0, 0, 0)
-	out = append(out, query[12:q.End]...)
-	out = append(out, 0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4)
-	out = append(out, ip[:]...)
-	return out
 }

@@ -376,8 +376,9 @@ func ParseAllowlistStrict(data []byte) ([]string, error) {
 	return out, nil
 }
 
-// HostSet is the common domain matcher used by the DNS server and the HTTPS
-// proxy. Allowlisted suffixes take precedence over block rules.
+// HostSet holds the active blocked and allowlisted domains. NoAd converts it
+// into AdBlock Pro core rules for the DNS server. Allowlisted suffixes take
+// precedence over block rules.
 type HostSet struct {
 	Block DomainSet
 	Allow DomainSet
@@ -442,153 +443,6 @@ func (h *HostSet) Count() int {
 	return len(h.Block)
 }
 
-// URLRule matches a host suffix plus an optional path glob. An empty Pattern
-// blocks the whole host. Patterns are matched against the escaped path plus
-// "?query" (when present). Only '*' is special and matches any sequence of
-// characters, including '/'.
-type URLRule struct {
-	Host    string
-	Pattern string
-}
-
-func (r URLRule) String() string {
-	return r.Host + r.Pattern
-}
-
-type URLRuleSet struct {
-	Rules []URLRule
-}
-
-// ParseURLRulesData parses the user's HTTPS URL rule file. Lines starting with
-// '#' or '!' are comments. Both "example.com/ads/*" and the common ABP form
-// "||example.com/ads^" are accepted. A trailing '^' means "prefix" and is
-// translated to '*'.
-func ParseURLRulesData(data []byte) ([]URLRule, error) {
-	var rules []URLRule
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 64*1024), 2*1024*1024)
-	n := 0
-	for sc.Scan() {
-		n++
-		line := strings.TrimSpace(strings.TrimSuffix(sc.Text(), "\r"))
-		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") {
-			continue
-		}
-		if strings.HasPrefix(line, "@@") {
-			continue
-		}
-		line = strings.TrimPrefix(line, "||")
-		line = strings.TrimPrefix(line, "|http://")
-		line = strings.TrimPrefix(line, "|https://")
-		line = strings.TrimPrefix(line, "http://")
-		line = strings.TrimPrefix(line, "https://")
-		if i := strings.Index(line, "$"); i >= 0 {
-			line = line[:i]
-		}
-		prefixMode := false
-		if strings.HasSuffix(line, "^") {
-			line = strings.TrimSuffix(line, "^")
-			prefixMode = true
-		}
-		host := line
-		path := ""
-		if i := strings.IndexByte(line, '/'); i >= 0 {
-			host = line[:i]
-			path = line[i:]
-		}
-		host = strings.TrimPrefix(host, "*.")
-		host = strings.TrimPrefix(host, ".")
-		host = strings.TrimSuffix(host, ".")
-		host = normalizeHost(host)
-		if !isValidDomain(host) {
-			return nil, fmt.Errorf("第 %d 行不是有效的 URL 规则：%s", n, truncateForError(strings.TrimSuffix(line, "\r")))
-		}
-		if path == "" {
-			rules = append(rules, URLRule{Host: host})
-			continue
-		}
-		if prefixMode {
-			path += "*"
-		}
-		rules = append(rules, URLRule{Host: host, Pattern: path})
-	}
-	if err := sc.Err(); err != nil {
-		return nil, err
-	}
-	return rules, nil
-}
-
-func (u *URLRuleSet) Blocked(host, pathQuery string) bool {
-	_, ok := u.Match(host, pathQuery)
-	return ok
-}
-
-// Match returns the first URL rule that matches the host and escaped
-// path-plus-query string.
-func (u *URLRuleSet) Match(host, pathQuery string) (URLRule, bool) {
-	if u == nil {
-		return URLRule{}, false
-	}
-	host = normalizeHost(host)
-	for _, r := range u.Rules {
-		if !suffixMatch(host, r.Host) {
-			continue
-		}
-		if r.Pattern == "" || globMatch(r.Pattern, pathQuery) {
-			return r, true
-		}
-	}
-	return URLRule{}, false
-}
-
-func suffixMatch(host, suffix string) bool {
-	return host == suffix || strings.HasSuffix(host, "."+suffix)
-}
-
-// globMatch implements '*' as the only wildcard. Matching is case-sensitive
-// because URL paths are case-sensitive.
-func globMatch(pattern, s string) bool {
-	pi, si := 0, 0
-	star, match := -1, 0
-	for si < len(s) {
-		if pi < len(pattern) && pattern[pi] == '*' {
-			star = pi
-			match = si
-			pi++
-		} else if pi < len(pattern) && pattern[pi] == s[si] {
-			pi++
-			si++
-			if pi == len(pattern) && si < len(s) {
-				if star >= 0 {
-					pi = star + 1
-					match++
-					si = match
-				} else {
-					return false
-				}
-			}
-		} else if star >= 0 {
-			pi = star + 1
-			match++
-			si = match
-		} else {
-			return false
-		}
-	}
-	for pi < len(pattern) && pattern[pi] == '*' {
-		pi++
-	}
-	return pi == len(pattern)
-}
-
-func ParseBypassData(data []byte) []string {
-	return ParseAllowlistData(data)
-}
-
-func ParseBypassStrict(data []byte) ([]string, error) {
-	return ParseAllowlistStrict(data)
-}
-
 func loadDomainsFile(path string) []string {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -603,21 +457,6 @@ func loadAllowlistFile(path string) []string {
 		return nil
 	}
 	return ParseAllowlistData(b)
-}
-
-func loadURLRulesFile(path string) (*URLRuleSet, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return &URLRuleSet{}, nil
-		}
-		return nil, err
-	}
-	rules, err := ParseURLRulesData(b)
-	if err != nil {
-		return nil, err
-	}
-	return &URLRuleSet{Rules: rules}, nil
 }
 
 func loadHostSet(dataDir string) (*HostSet, error) {

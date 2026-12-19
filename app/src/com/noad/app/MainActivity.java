@@ -33,12 +33,17 @@ import java.util.concurrent.TimeUnit;
 /** Main NoAd settings screen. UI is built in code and follows Material 3 settings conventions. */
 public class MainActivity extends Activity {
     private static final int REQ_RULES = 41;
-
+    private static final int TAB_PROTECTION = 0;
+    private static final int TAB_RULES = 1;
+    private static final int TAB_MORE = 2;
+    private static final int TAB_COUNT = 3;
+    private static final String STATE_SELECTED_TAB = "selected_tab";
 
     private LinearLayout root;
     private ScrollView scrollView;
     private LinearLayout content;
     private ImageView refreshButton;
+    private MaterialNavigationBar navigationBar;
 
     private StatusModel status;
     private String loadError;
@@ -46,12 +51,18 @@ public class MainActivity extends Activity {
     private boolean actionBusy;
     private boolean hasResumed;
     private Dialog activeProgress;
+    private int currentTab = TAB_PROTECTION;
+    private final int[] tabScrollY = new int[TAB_COUNT];
+    private Integer pendingScrollY;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            currentTab = clampTab(savedInstanceState.getInt(STATE_SELECTED_TAB, TAB_PROTECTION));
+        }
         Ui.applySystemBars(this);
         AppLog.i("ui", "MainActivity 已创建");
         buildRoot();
@@ -73,6 +84,21 @@ public class MainActivity extends Activity {
         handler.removeCallbacksAndMessages(null);
         dismissProgress();
         super.onDestroy();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        outState.putInt(STATE_SELECTED_TAB, currentTab);
+        super.onSaveInstanceState(outState);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (currentTab != TAB_PROTECTION) {
+            selectTab(TAB_PROTECTION);
+            return;
+        }
+        super.onBackPressed();
     }
 
     private void buildRoot() {
@@ -100,6 +126,14 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(scrollView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        navigationBar = new MaterialNavigationBar(this,
+                new String[]{"防护", "规则", "更多"},
+                new int[]{R.drawable.ic_shield, R.drawable.ic_rules, R.drawable.ic_more},
+                currentTab,
+                this::selectTab);
+        root.addView(navigationBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(root);
     }
 
@@ -144,7 +178,11 @@ public class MainActivity extends Activity {
     }
 
     private void render() {
-        int scrollY = scrollView.getScrollY();
+        if (navigationBar != null) {
+            navigationBar.setSelectedIndex(currentTab);
+        }
+        int scrollY = pendingScrollY != null ? pendingScrollY : scrollView.getScrollY();
+        pendingScrollY = null;
         content.removeAllViews();
         boolean available = !loadingStatus && !actionBusy;
         refreshButton.setAlpha(available ? 1f : 0.3f);
@@ -152,17 +190,48 @@ public class MainActivity extends Activity {
             if (loadingStatus) addLoadingCard();
             else addErrorCard();
         } else {
-            addHero();
-            addWarnings();
-            addProtectionSection();
-            addMaintenanceSection();
-            addStatsSection();
-            addAbout();
-            addFooter();
+            switch (currentTab) {
+                case TAB_RULES:
+                    addWarnings();
+                    addRulesTab();
+                    break;
+                case TAB_MORE:
+                    addWarnings();
+                    addStatsSection();
+                    addMaintenanceSection();
+                    addAbout();
+                    addFooter();
+                    break;
+                case TAB_PROTECTION:
+                default:
+                    addHero();
+                    addWarnings();
+                    addProtectionSection();
+                    break;
+            }
         }
+        tabScrollY[currentTab] = scrollY;
         scrollView.post(() -> {
             if (scrollView != null) scrollView.scrollTo(0, scrollY);
         });
+    }
+
+    private void selectTab(int index) {
+        int next = clampTab(index);
+        if (next == currentTab) {
+            if (scrollView != null) scrollView.smoothScrollTo(0, 0);
+            return;
+        }
+        if (scrollView != null) {
+            tabScrollY[currentTab] = scrollView.getScrollY();
+        }
+        currentTab = next;
+        pendingScrollY = tabScrollY[next];
+        render();
+    }
+
+    private static int clampTab(int index) {
+        return index >= 0 && index < TAB_COUNT ? index : TAB_PROTECTION;
     }
 
     private void addLoadingCard() {
@@ -323,7 +392,7 @@ public class MainActivity extends Activity {
         }
         if (!status.daemonRunning) {
             addWarningCard("后台服务未运行",
-                    "NoAd 需要开机服务来应用 hosts/DNS/HTTPS 与定时清理。请重启设备；如果问题持续，请在 Magisk 中确认模块已启用。");
+                    "NoAd 需要开机服务来应用 hosts/DNS 过滤与定时清理。请重启设备；如果问题持续，请在 Magisk 中确认模块已启用。");
         }
         String errors = status.runtimeErrors();
         if (!errors.isEmpty()) {
@@ -373,7 +442,7 @@ public class MainActivity extends Activity {
     }
 
     private void addProtectionSection() {
-        content.addView(Ui.sectionLabel(this, "防护"));
+        content.addView(Ui.sectionLabel(this, "防护项目"));
         boolean modify = canModify();
         boolean maintain = canMaintain();
 
@@ -389,20 +458,6 @@ public class MainActivity extends Activity {
         else hostsSub = "已加载 " + number(status.hosts.count) + " 条 · 更新于 " + relativeTime(status.hosts.lastUpdateUnix);
         addRow(hostsCard, Ui.row(this, R.drawable.ic_shield, R.color.orange, "Hosts 规则", hostsSub,
                 hostsSwitch, false, modify, null), true);
-        LinearLayout hostsActions = Ui.actionGroup(this);
-        addProtectionAction(hostsActions, R.drawable.ic_rules, "Hosts 规则管理",
-                "自定义域名与白名单", maintain, true, v -> openRules());
-        addProtectionAction(hostsActions, R.drawable.ic_globe, "规则集订阅",
-                "管理外部规则集与镜像地址", maintain, true, v -> {
-                    if (!canMaintain()) return;
-                    startActivity(new Intent(MainActivity.this, SubscriptionsActivity.class));
-                });
-        String updateSub = status.hosts.lastUpdateUnix > 0
-                ? "上次更新 " + relativeTime(status.hosts.lastUpdateUnix)
-                : "从 sources.txt 下载并合并规则";
-        addProtectionAction(hostsActions, R.drawable.ic_refresh, "立即更新 Hosts 规则",
-                updateSub, maintain, true, v -> updateHosts());
-        attachActionGroup(hostsCard, hostsActions);
 
         // DNS
         LinearLayout dnsCard = newProtectionCard(false);
@@ -411,16 +466,6 @@ public class MainActivity extends Activity {
         dnsSwitch.setContentDescription("DNS 过滤开关");
         addRow(dnsCard, Ui.row(this, R.drawable.ic_globe, R.color.blue, "DNS 过滤", dnsSubtitle(),
                 dnsSwitch, false, modify, null), true);
-
-        // HTTPS SNI domain filtering (no certificate, no TLS decryption).
-        LinearLayout httpsCard = newProtectionCard(false);
-        MaterialSwitch httpsSwitch = makeSwitch(status.httpsModeEnabled(), modify, (v, checked) -> {
-            if (checked) requestConfig("https_mode", "sni");
-            else requestConfig("https_mode", "off");
-        });
-        httpsSwitch.setContentDescription("HTTPS 域名过滤开关");
-        addRow(httpsCard, Ui.row(this, R.drawable.ic_lock, R.color.green, "HTTPS 域名过滤", httpsSubtitle(),
-                httpsSwitch, false, modify, null), true);
 
         // VPN / accelerator compatibility
         LinearLayout vpnCard = newProtectionCard(false);
@@ -441,6 +486,73 @@ public class MainActivity extends Activity {
         addProtectionAction(cleanupActions, R.drawable.ic_clean, "立即清理广告缓存",
                 "扫描应用缓存中的广告 SDK 目录", maintain, true, v -> cleanNow());
         attachActionGroup(cleanupCard, cleanupActions);
+    }
+
+    private void addRulesTab() {
+        boolean maintain = canMaintain();
+
+        content.addView(Ui.sectionLabel(this, "Hosts 规则"));
+        LinearLayout hostsCard = Ui.card(this);
+        addRow(hostsCard, Ui.row(this, R.drawable.ic_rules, R.color.blue, "Hosts 规则管理",
+                hostsRulesSubtitle(), null, true, maintain, v -> openRules()), true);
+        addRow(hostsCard, Ui.row(this, R.drawable.ic_globe, R.color.blue, "规则集订阅",
+                subscriptionsSubtitle(), null, true, maintain,
+                v -> startForMaintain(SubscriptionsActivity.class)), false);
+        addRow(hostsCard, Ui.row(this, R.drawable.ic_refresh, R.color.blue, "立即更新 Hosts 规则",
+                hostsUpdateSubtitle(), null, true, maintain, v -> updateHosts()), false);
+        content.addView(hostsCard);
+
+        content.addView(Ui.sectionLabel(this, "DNS 过滤"));
+        LinearLayout dnsCard = Ui.card(this);
+        addRow(dnsCard, Ui.row(this, R.drawable.ic_apps, R.color.pink, "排除应用",
+                appExcludeSubtitle(), null, true, maintain,
+                v -> startForMaintain(AppExcludeActivity.class)), true);
+        content.addView(dnsCard);
+
+        addInfoNote("Hosts 规则对所有应用生效；排除应用只会绕过 DNS 透明过滤。");
+    }
+
+    private void addInfoNote(String text) {
+        TextView note = Ui.text(this, text, 12.5f, R.color.secondary, Ui.regular(this));
+        note.setLineSpacing(Ui.dp(this, 2f), 1f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 16);
+        lp.leftMargin = Ui.dp(this, 4);
+        lp.rightMargin = Ui.dp(this, 4);
+        content.addView(note, lp);
+    }
+
+    private void startForMaintain(Class<?> cls) {
+        if (!canMaintain()) return;
+        startActivity(new Intent(this, cls));
+    }
+
+    private String hostsRulesSubtitle() {
+        int custom = status.hosts.customCount;
+        int allow = status.hosts.allowCount;
+        if (custom > 0 || allow > 0) {
+            return "自定义 " + number(custom) + " 条 · 放行 " + number(allow) + " 个";
+        }
+        return "编辑自定义 Hosts 与域名白名单";
+    }
+
+    private String subscriptionsSubtitle() {
+        if (status.hosts.sourcesTotal > 0) {
+            String text = "共 " + number(status.hosts.sourcesTotal) + " 个规则源";
+            if (status.hosts.sourcesFailed > 0) {
+                text += " · " + number(status.hosts.sourcesFailed) + " 个失败";
+            }
+            return text;
+        }
+        return "管理外部规则集与镜像地址";
+    }
+
+    private String hostsUpdateSubtitle() {
+        if (status.hosts.lastUpdateUnix > 0) {
+            return "上次更新 " + relativeTime(status.hosts.lastUpdateUnix);
+        }
+        return "从 sources.txt 下载并合并规则";
     }
 
     private LinearLayout newProtectionCard(boolean first) {
@@ -485,24 +597,10 @@ public class MainActivity extends Activity {
         if (status.runtime.vpnPaused) return "VPN / 加速器运行中 · DNS 过滤暂时暂停";
         if (status.runtime.dnsActive) {
             if (!status.runtime.firewallOk) return "本地 DNS 已启动 · 防火墙重定向异常";
-            return "运行中 · 今日拦截 " + number(status.stats.dnsBlocked) + " 次";
+            return "AdBlock Pro 核心 · 今日拦截 " + number(status.stats.dnsBlocked) + " 次";
         }
         if (!status.runtime.dnsError.isEmpty()) return shorten(status.runtime.dnsError, 56);
         return "已启用 · 等待生效";
-    }
-
-    private String httpsSubtitle() {
-        String mode = status.config.httpsMode;
-        if (mode == null || "off".equals(mode)) return "已关闭 · 不检查 HTTPS 域名";
-        if (!status.moduleFound || !status.daemonRunning) return "已配置 · 等待后台服务";
-        if (!status.config.enabled) return "已配置 · 全局保护已暂停";
-        if (status.runtime.vpnPaused) return "VPN / 加速器运行中 · HTTPS 域名过滤暂时暂停";
-        if ("sni".equals(status.runtime.httpsModeEffective) && status.runtime.httpsActive) {
-            if (!status.runtime.firewallOk) return "域名拦截已启动 · 防火墙重定向异常";
-            return "域名拦截（仅 SNI，不解密）· 今日拦截 " + number(status.stats.httpsBlocked) + " 次";
-        }
-        if (!status.runtime.httpsError.isEmpty()) return shorten(status.runtime.httpsError, 58);
-        return "域名拦截 · 等待生效";
     }
 
     private String vpnSubtitle() {
@@ -527,7 +625,7 @@ public class MainActivity extends Activity {
 
     private String appExcludeSubtitle() {
         if (status.appExcludeCount <= 0) {
-            return "选择不经过 DNS / HTTPS 过滤的应用（Hosts 仍生效）";
+            return "选择不经过 DNS 过滤的应用（Hosts 仍生效）";
         }
         String count = status.appExcludeCount + " 个应用";
         if (!status.moduleFound || !status.daemonRunning) return count + " · 等待后台服务";
@@ -551,23 +649,16 @@ public class MainActivity extends Activity {
     }
 
     private void addMaintenanceSection() {
-        content.addView(Ui.sectionLabel(this, "维护"));
+        content.addView(Ui.sectionLabel(this, "日志与诊断"));
         LinearLayout card = Ui.card(this);
         boolean maintain = canMaintain();
 
-        addRow(card, Ui.row(this, R.drawable.ic_apps, R.color.pink, "排除应用",
-                appExcludeSubtitle(), null, true, maintain,
-                v -> {
-                    if (!canMaintain()) return;
-                    startActivity(new Intent(this, AppExcludeActivity.class));
-                }), true);
-
         addRow(card, Ui.row(this, R.drawable.ic_log, R.color.purple, "运行日志",
-                "查看规则命中、清理与应用/模块日志", null, true, maintain,
+                "查看 DNS 规则命中、清理与应用/模块日志", null, true, maintain,
                 v -> {
                     if (!canMaintain()) return;
                     startActivity(new Intent(MainActivity.this, LogsActivity.class));
-                }), false);
+                }), true);
 
         content.addView(card);
     }
@@ -575,8 +666,8 @@ public class MainActivity extends Activity {
     private void addStatsSection() {
         content.addView(Ui.sectionLabel(this, "今日统计"));
         LinearLayout card = Ui.card(this);
-        addStat(card, "DNS 拦截", number(status.stats.dnsBlocked), true);
-        addStat(card, "HTTPS 域名拦截", number(status.stats.httpsBlocked), false);
+        addStat(card, "DNS 查询", number(status.stats.dnsQueries), true);
+        addStat(card, "DNS 拦截", number(status.stats.dnsBlocked), false);
         addStat(card, "累计释放缓存", bytes(status.cleanup.totalFreedBytes), false);
         content.addView(card);
     }
@@ -599,7 +690,7 @@ public class MainActivity extends Activity {
         LinearLayout card = Ui.card(this);
         String version = status.moduleVersion == null || status.moduleVersion.isEmpty() ? "" : " " + status.moduleVersion;
         addRow(card, Ui.row(this, R.drawable.ic_info, R.color.blue, "NoAd" + version,
-                "Magisk 模块 · Hosts / DNS / HTTPS SNI 过滤 · 广告缓存清理", null, false, true, null), true);
+                "Magisk 模块 · Hosts / DNS 过滤（AdBlock Pro 核心）· 广告缓存清理", null, false, true, null), true);
         addRow(card, Ui.row(this, R.drawable.ic_download, R.color.blue, "检查更新",
                 "从 GitHub Releases 下载更新包，随后手动刷入", null, true, canMaintain(),
                 v -> checkForUpdates()), false);
@@ -609,7 +700,7 @@ public class MainActivity extends Activity {
     private void addFooter() {
         TextView footer = Ui.text(this,
                 "NoAd 不上传任何应用数据。规则更新与规则集订阅只会访问你配置的地址；版本更新只会访问 GitHub Releases。\n"
-                        + "HTTPS 过滤只读取 TLS SNI 做域名拦截，不解密 HTTPS 内容、不安装证书；URL 路径规则已移除。",
+                        + "DNS 过滤由 AdBlock Pro（abp-dns）核心提供；Hosts 过滤与广告缓存清理保持独立开关。",
                 12f, R.color.tertiary, Ui.regular(this));
         footer.setGravity(Gravity.CENTER);
         footer.setLineSpacing(Ui.dp(this, 2f), 1f);
@@ -630,7 +721,6 @@ public class MainActivity extends Activity {
             case "enabled": status.config.enabled = "1".equals(value); break;
             case "hosts_enabled": status.config.hostsEnabled = "1".equals(value); break;
             case "dns_enabled": status.config.dnsEnabled = "1".equals(value); break;
-            case "https_mode": status.config.httpsMode = value; break;
             case "vpn_compat": status.config.vpnCompat = "1".equals(value); break;
             case "cleanup_enabled": status.config.cleanupEnabled = "1".equals(value); break;
             default: break;

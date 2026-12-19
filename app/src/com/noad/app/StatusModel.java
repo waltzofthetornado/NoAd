@@ -22,7 +22,6 @@ final class StatusModel {
         boolean enabled = true;
         boolean hostsEnabled = true;
         boolean dnsEnabled = true;
-        String httpsMode = "sni";
         boolean vpnCompat = true;
         boolean cleanupEnabled = true;
         int cleanupIntervalHours = 24;
@@ -33,7 +32,6 @@ final class StatusModel {
 
     static final class RuntimeInfo {
         boolean dnsActive;
-        boolean httpsActive;
         boolean firewallOk;
         boolean vpnActive;
         boolean vpnPaused;
@@ -41,17 +39,14 @@ final class StatusModel {
         String vpnInterfaces = "";
         boolean appExcludePaused;
         String appExcludeError = "";
-        String httpsModeEffective = "off";
         String firewallError = "";
         String dnsError = "";
-        String httpsError = "";
         String hostsError = "";
     }
 
     static final class Stats {
         long dnsQueries;
         long dnsBlocked;
-        long httpsBlocked;
     }
 
     static final class Hosts {
@@ -89,7 +84,6 @@ final class StatusModel {
             s.config.enabled = c.optBoolean("enabled", true);
             s.config.hostsEnabled = c.optBoolean("hosts_enabled", true);
             s.config.dnsEnabled = c.optBoolean("dns_enabled", true);
-            s.config.httpsMode = c.optString("https_mode", "sni");
             s.config.vpnCompat = c.optBoolean("vpn_compat", true);
             s.config.cleanupEnabled = c.optBoolean("cleanup_enabled", true);
             s.config.cleanupIntervalHours = c.optInt("cleanup_interval_hours", 24);
@@ -109,7 +103,6 @@ final class StatusModel {
         JSONObject r = o.optJSONObject("runtime");
         if (r != null) {
             s.runtime.dnsActive = r.optBoolean("dns_active", false);
-            s.runtime.httpsActive = r.optBoolean("https_active", false);
             s.runtime.firewallOk = r.optBoolean("firewall_ok", false);
             s.runtime.vpnActive = r.optBoolean("vpn_active", false);
             s.runtime.vpnPaused = r.optBoolean("vpn_paused", false);
@@ -125,10 +118,8 @@ final class StatusModel {
             }
             s.runtime.appExcludePaused = r.optBoolean("app_exclude_paused", false);
             s.runtime.appExcludeError = r.optString("app_exclude_error", "");
-            s.runtime.httpsModeEffective = r.optString("https_mode_effective", "off");
             s.runtime.firewallError = r.optString("firewall_error", "");
             s.runtime.dnsError = r.optString("dns_error", "");
-            s.runtime.httpsError = r.optString("https_error", "");
             s.runtime.hostsError = r.optString("hosts_error", "");
         }
 
@@ -138,7 +129,6 @@ final class StatusModel {
             if (today != null) {
                 s.stats.dnsQueries = today.optLong("dns_queries", 0);
                 s.stats.dnsBlocked = today.optLong("dns_blocked", 0);
-                s.stats.httpsBlocked = today.optLong("https_blocked", 0);
             }
         }
 
@@ -171,15 +161,10 @@ final class StatusModel {
         return s;
     }
 
-    boolean httpsModeEnabled() {
-        return config.httpsMode != null && !"off".equals(config.httpsMode);
-    }
-
     int activeFeatureCount() {
         int n = 0;
         if (config.hostsEnabled) n++;
         if (config.dnsEnabled) n++;
-        if (httpsModeEnabled()) n++;
         if (config.cleanupEnabled) n++;
         return n;
     }
@@ -188,7 +173,6 @@ final class StatusModel {
         StringBuilder sb = new StringBuilder();
         appendError(sb, runtime.hostsError);
         appendError(sb, runtime.dnsError);
-        appendError(sb, runtime.httpsError);
         appendError(sb, runtime.firewallError);
         appendError(sb, runtime.appExcludeError);
         appendError(sb, cleanup.lastError);

@@ -404,8 +404,6 @@ public class LogsActivity extends Activity {
                 return "APK 安装";
             case "init.log":
                 return "模块初始化";
-            case "ca-init.log":
-                return "CA 初始化";
             case "hosts-build.log":
                 return "Hosts 离线构建";
             default:

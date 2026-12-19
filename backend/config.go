@@ -14,7 +14,6 @@ type Config struct {
 	Enabled                  bool     `json:"enabled"`
 	HostsEnabled             bool     `json:"hosts_enabled"`
 	DNSEnabled               bool     `json:"dns_enabled"`
-	HTTPSMode                string   `json:"https_mode"` // off | sni
 	VPNCompat                bool     `json:"vpn_compat"`
 	CleanupEnabled           bool     `json:"cleanup_enabled"`
 	CleanupIntervalHours     int      `json:"cleanup_interval_hours"`
@@ -28,7 +27,6 @@ func defaultConfig() Config {
 		Enabled:                  true,
 		HostsEnabled:             true,
 		DNSEnabled:               true,
-		HTTPSMode:                "sni",
 		VPNCompat:                true,
 		CleanupEnabled:           true,
 		CleanupIntervalHours:     24,
@@ -53,7 +51,6 @@ func (c Config) Render() []byte {
 	b.WriteString("enabled=" + boolInt(c.Enabled) + "\n")
 	b.WriteString("hosts_enabled=" + boolInt(c.HostsEnabled) + "\n")
 	b.WriteString("dns_enabled=" + boolInt(c.DNSEnabled) + "\n")
-	b.WriteString("https_mode=" + c.HTTPSMode + "\n")
 	b.WriteString("vpn_compat=" + boolInt(c.VPNCompat) + "\n")
 	b.WriteString("cleanup_enabled=" + boolInt(c.CleanupEnabled) + "\n")
 	b.WriteString("cleanup_interval_hours=" + strconv.Itoa(c.CleanupIntervalHours) + "\n")
@@ -161,12 +158,6 @@ func (c *Config) Apply(key, value string) error {
 			return err
 		}
 		c.DNSEnabled = b
-	case "https_mode":
-		// The certificate-based MITM mode was removed in v1.0.19.
-		if value != "off" && value != "sni" {
-			return fmt.Errorf("https_mode 仅支持 off 或 sni（HTTPS 解密已移除）")
-		}
-		c.HTTPSMode = value
 	case "vpn_compat":
 		b, err := parseBoolValue(value)
 		if err != nil {
@@ -210,9 +201,6 @@ func (c *Config) Apply(key, value string) error {
 }
 
 func (c Config) Validate() error {
-	if c.HTTPSMode != "off" && c.HTTPSMode != "sni" {
-		return fmt.Errorf("invalid https_mode %q (HTTPS 解密已移除)", c.HTTPSMode)
-	}
 	if c.CleanupIntervalHours < 1 || c.CleanupIntervalHours > 720 {
 		return fmt.Errorf("invalid cleanup_interval_hours")
 	}
@@ -250,11 +238,6 @@ func LoadConfig(dataDir string) Config {
 			continue
 		}
 		_ = c.Apply(strings.TrimSpace(k), strings.TrimSpace(v))
-	}
-	// v1.0.18 and earlier allowed HTTPS MITM. Upgrades must fall back to
-	// SNI-only filtering; no certificate or private key is used anymore.
-	if c.HTTPSMode == "mitm" {
-		c.HTTPSMode = "sni"
 	}
 	return c
 }

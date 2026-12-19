@@ -20,11 +20,8 @@ type FirewallSpec struct {
 	VPNUIDs      []int
 	ExcludedUIDs []int
 	DNS          bool
-	HTTPS        bool
 	DNS4         bool
 	DNS6         bool
-	HTTPS4       bool
-	HTTPS6       bool
 }
 
 type firewallFamily struct {
@@ -207,29 +204,28 @@ func (f *Firewall) Apply(spec FirewallSpec) error {
 	if err := f.Cleanup(); err != nil {
 		return err
 	}
-	if !spec.DNS && !spec.HTTPS {
+	if !spec.DNS {
 		return nil
 	}
 	if !f.hasAny() {
-		return fmt.Errorf("未找到 iptables/ip6tables，无法启用 DNS/HTTPS 重定向")
+		return fmt.Errorf("未找到 iptables/ip6tables，无法启用 DNS 重定向")
 	}
 	if err := testMarkSupport(); err != nil {
-		return fmt.Errorf("SO_MARK 不可用，已停用重定向以避免 DNS/HTTPS 回环：%w", err)
+		return fmt.Errorf("SO_MARK 不可用，已停用重定向以避免 DNS 回环：%w", err)
 	}
 	var problems []string
 	bypass := firewallBypassRules(spec)
 	families := []struct {
-		fam     *firewallFamily
-		dnsOn   bool
-		httpsOn bool
+		fam   *firewallFamily
+		dnsOn bool
 	}{
-		{f.v4, spec.DNS && spec.DNS4, spec.HTTPS && spec.HTTPS4},
-		{f.v6, spec.DNS && spec.DNS6, spec.HTTPS && spec.HTTPS6},
+		{f.v4, spec.DNS && spec.DNS4},
+		{f.v6, spec.DNS && spec.DNS6},
 	}
 	for idx, item := range families {
 		fam := item.fam
 		if fam == nil {
-			if item.dnsOn || item.httpsOn {
+			if item.dnsOn {
 				name := "ip6tables"
 				if idx == 0 {
 					name = "iptables"
@@ -239,7 +235,7 @@ func (f *Firewall) Apply(spec FirewallSpec) error {
 			continue
 		}
 		var rules [][]string
-		if item.dnsOn || item.httpsOn {
+		if item.dnsOn {
 			rules = append(rules, []string{"-m", "mark", "--mark", fmt.Sprintf("0x%x", noadMark), "-j", "RETURN"})
 			rules = append(rules, bypass...)
 		}
@@ -254,36 +250,7 @@ func (f *Firewall) Apply(spec FirewallSpec) error {
 				[]string{"-p", "tcp", "--dport", "53", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", dnsLocalPort)},
 			)
 		}
-		if item.httpsOn {
-			if fam.v6 {
-				for _, dst := range []string{"::1/128", "fe80::/10", "fc00::/7", "ff00::/8"} {
-					rules = append(rules, []string{"-d", dst, "-j", "RETURN"})
-				}
-			} else {
-				for _, dst := range []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4"} {
-					rules = append(rules, []string{"-d", dst, "-j", "RETURN"})
-				}
-			}
-			rules = append(rules,
-				[]string{"-p", "tcp", "--dport", "80", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", httpLocalPort)},
-				[]string{"-p", "tcp", "--dport", "443", "-j", "REDIRECT", "--to-ports", fmt.Sprintf("%d", tlsLocalPort)},
-			)
-		}
 		if err := f.applyChain(fam, "nat", noadNATChain, rules); err != nil {
-			problems = append(problems, err.Error())
-		}
-
-		var filterRules [][]string
-		if item.httpsOn {
-			filterRules = append(filterRules, []string{"-m", "mark", "--mark", fmt.Sprintf("0x%x", noadMark), "-j", "RETURN"})
-			filterRules = append(filterRules, bypass...)
-			reject := "icmp-port-unreachable"
-			if fam.v6 {
-				reject = "icmp6-port-unreachable"
-			}
-			filterRules = append(filterRules, []string{"-p", "udp", "--dport", "443", "-j", "REJECT", "--reject-with", reject})
-		}
-		if err := f.applyChain(fam, "filter", noadFilterChain, filterRules); err != nil {
 			problems = append(problems, err.Error())
 		}
 	}

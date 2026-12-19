@@ -39,7 +39,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Selects applications whose traffic bypasses NoAd's DNS and HTTPS filtering. */
+/** Selects applications whose traffic bypasses NoAd's DNS filtering. */
 public class AppExcludeActivity extends Activity {
     private static final int MAX_APPS = 4096;
 
@@ -125,7 +125,7 @@ public class AppExcludeActivity extends Activity {
         outer.addView(topBar);
 
         TextView note = Ui.text(this,
-                "已开启排除的应用优先显示。所选应用不会经过 NoAd 的 DNS 与 HTTPS 透明过滤；系统级 Hosts 规则仍然生效。保存后立即应用。",
+                "已开启排除的应用优先显示。所选应用不会经过 NoAd 的 DNS 透明过滤；系统级 Hosts 规则仍然生效。保存后立即应用。",
                 13f, R.color.secondary, Ui.regular(this));
         note.setLineSpacing(Ui.dp(this, 2f), 1f);
         LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(

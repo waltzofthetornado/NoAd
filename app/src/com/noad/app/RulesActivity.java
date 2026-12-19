@@ -85,7 +85,7 @@ public class RulesActivity extends Activity {
                 "每行一个域名、0.0.0.0 域名或 ||域名^，会与基础规则和远程规则合并去重。",
                 "例如：0.0.0.0 ads.example.com");
         allowlistEdit = addEditor(content, "域名白名单",
-                "这里的域名及其所有子域名会在 Hosts、DNS 和 HTTPS 域名过滤中放行。",
+                "这里的域名及其所有子域名会在 Hosts 与 DNS 过滤中放行。",
                 "例如：example.com");
 
         outer.addView(scroll);
