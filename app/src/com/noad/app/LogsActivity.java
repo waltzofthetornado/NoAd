@@ -10,7 +10,12 @@ import android.graphics.Typeface;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.TextPaint;
 import android.text.TextWatcher;
+import android.text.method.LinkMovementMethod;
+import android.text.style.ClickableSpan;
 import android.view.Gravity;
 import android.view.inputmethod.EditorInfo;
 import android.view.View;
@@ -30,11 +35,16 @@ import org.json.JSONArray;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Viewer for rule decisions, cleanup logs, and aggregated app/module logs. */
 public class LogsActivity extends Activity {
     private static final int DISPLAY_LINES = 2000;
     private static final int APP_BUNDLE_LINES = 1000;
+    private static final Pattern DOMAIN_PATTERN = Pattern.compile(
+            "(?i)(?<![A-Za-z0-9_-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+"
+                    + "(?:[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{2,59})(?![A-Za-z0-9_-])");
 
     private static final class Tab {
         final String label;
@@ -142,7 +152,7 @@ public class LogsActivity extends Activity {
         quickAddBar.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 4), 0);
 
         quickAddInput = new EditText(this);
-        quickAddInput.setHint("输入域名，快捷添加规则");
+        quickAddInput.setHint("输入或点击日志域名");
         quickAddInput.setSingleLine(true);
         quickAddInput.setTextSize(14f);
         quickAddInput.setTextColor(Ui.color(this, R.color.label));
@@ -154,7 +164,7 @@ public class LogsActivity extends Activity {
         quickAddInput.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_URI);
         quickAddInput.setTypeface(Ui.regular(this));
-        quickAddInput.setContentDescription("快捷添加的域名");
+        quickAddInput.setContentDescription("AI 解析和快捷规则共用的域名");
         quickAddBar.addView(quickAddInput, new LinearLayout.LayoutParams(
                 0, Ui.dp(this, 42), 1f));
 
@@ -180,7 +190,7 @@ public class LogsActivity extends Activity {
         aiQuickBar.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
         TextView aiQuickButton = Ui.textButton(this, "AI 解析域名",
                 v -> openAiAnalysis());
-        aiQuickButton.setContentDescription("用 AI 解析上方输入的域名");
+        aiQuickButton.setContentDescription("用 AI 解析上方输入的域名，点击日志中的域名可自动填入");
         aiQuickBar.addView(aiQuickButton);
         LinearLayout.LayoutParams aiLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -288,6 +298,8 @@ public class LogsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         logView = Ui.text(this, "", 11.5f, R.color.label, Typeface.MONOSPACE);
         logView.setTextIsSelectable(true);
+        logView.setLinksClickable(true);
+        logView.setMovementMethod(LinkMovementMethod.getInstance());
         logView.setLineSpacing(Ui.dp(this, 2f), 1f);
         logView.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 16));
         logScroll.addView(logView, new ScrollView.LayoutParams(
@@ -317,12 +329,8 @@ public class LogsActivity extends Activity {
                     ? Ui.rounded(this, Ui.color(this, R.color.blue), 9)
                     : Ui.rounded(this, Ui.color(this, R.color.fill), 9));
         }
-        if (quickAddBar != null) {
-            quickAddBar.setVisibility(activeTab == 0 ? View.VISIBLE : View.GONE);
-        }
-        if (aiQuickBar != null) {
-            aiQuickBar.setVisibility(activeTab == 0 ? View.VISIBLE : View.GONE);
-        }
+        if (quickAddBar != null) quickAddBar.setVisibility(View.VISIBLE);
+        if (aiQuickBar != null) aiQuickBar.setVisibility(View.VISIBLE);
         updateNote();
         if (reload) loadCurrent();
     }
@@ -331,13 +339,15 @@ public class LogsActivity extends Activity {
         if (noteView == null) return;
         if (activeTab == 0) {
             noteView.setText("最多显示最近 " + DISPLAY_LINES
-                    + " 行；可在下方搜索，也可在规则页快捷添加放行或拦截规则。"
+                    + " 行；点击日志中的域名可填入上方输入框，供 AI 解析或添加规则；可在下方搜索。"
                     + "日志可能包含域名与应用包名，复制或分享前请检查。");
         } else if (activeTab == 1) {
             noteView.setText("最多显示最近 " + DISPLAY_LINES
-                    + " 行，可在下方搜索。日志可能包含域名与应用包名，复制或分享前请检查。");
+                    + " 行；点击日志中的域名可填入上方输入框，供 AI 解析或添加规则，也可搜索。"
+                    + "日志可能包含域名与应用包名，复制或分享前请检查。");
         } else {
-            noteView.setText("汇总显示应用日志与模块日志的最新片段。"
+            noteView.setText("汇总显示应用日志与模块日志的最新片段；"
+                    + "点击日志中的域名可填入上方输入框，供 AI 解析或添加规则。"
                     + "日志可能包含域名与应用包名，复制或分享前请检查。");
         }
     }
@@ -654,6 +664,62 @@ public class LogsActivity extends Activity {
         startActivity(intent);
     }
 
+    private void fillDomainFromLog(String domain) {
+        String normalized = normalizeQuickDomain(domain);
+        if (normalized == null || quickAddInput == null) return;
+        quickAddInput.setText(normalized);
+        quickAddInput.setSelection(quickAddInput.length());
+        Toast.makeText(this, "已填入域名：" + normalized, Toast.LENGTH_SHORT).show();
+        AppLog.i("logs", "点击域名填入：" + normalized);
+    }
+
+    private void setLogContent(String text) {
+        SpannableStringBuilder styled = new SpannableStringBuilder(text);
+        Matcher matcher = DOMAIN_PATTERN.matcher(text);
+        while (matcher.find()) {
+            String domain = normalizeQuickDomain(matcher.group());
+            if (domain == null || isKnownFileSuffix(domain)) continue;
+            final String target = domain;
+            ClickableSpan span = new ClickableSpan() {
+                @Override
+                public void onClick(View widget) {
+                    fillDomainFromLog(target);
+                }
+
+                @Override
+                public void updateDrawState(TextPaint ds) {
+                    super.updateDrawState(ds);
+                    ds.setColor(Ui.color(LogsActivity.this, R.color.label));
+                    ds.setUnderlineText(true);
+                    ds.bgColor = Ui.color(LogsActivity.this, R.color.fill_strong);
+                }
+            };
+            styled.setSpan(span, matcher.start(), matcher.end(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        logView.setText(styled);
+    }
+
+    private static boolean isKnownFileSuffix(String domain) {
+        int dot = domain.lastIndexOf('.');
+        if (dot < 0) return false;
+        String suffix = domain.substring(dot + 1).toLowerCase(Locale.ROOT);
+        switch (suffix) {
+            case "log": case "old": case "zip": case "apk": case "md": case "json":
+            case "txt": case "conf": case "properties": case "xml": case "sh": case "go":
+            case "java": case "py": case "dex": case "so": case "crt": case "key":
+            case "pem": case "db": case "bin": case "yml": case "yaml": case "html":
+            case "htm": case "css": case "js": case "png": case "jpg": case "jpeg":
+            case "webp": case "gif": case "svg": case "ini": case "cfg": case "csv":
+            case "kt": case "gradle": case "lock": case "toml": case "c": case "h":
+            case "cc": case "cpp": case "rs": case "rb": case "php": case "sql":
+            case "ts": case "tsx": case "jsx":
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private void showContent(String content, String emptyText) {
         rawLog = content == null ? "" : content.trim();
         emptyLogText = emptyText == null ? "" : emptyText;
@@ -700,7 +766,7 @@ public class LogsActivity extends Activity {
             }
             display = matched.toString();
         }
-        logView.setText(display);
+        setLogContent(display);
         copyButton.setEnabled(true);
         copyButton.setAlpha(1f);
         logScroll.post(() -> {
