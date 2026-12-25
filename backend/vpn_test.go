@@ -95,14 +95,23 @@ func TestVPNInterfaceValidation(t *testing.T) {
 		}
 	}
 	matches := map[string]bool{
-		"tun0":     true,
-		"wg1":      true,
-		"ppp0":     true,
-		"ipsec0":   true,
-		"tun":      false,
-		"tunl0":    false,
-		"bad name": false,
-		"tun+":     false,
+		"tun0":        true,
+		"wg1":         true,
+		"ppp0":        true,
+		"ipsec0":      true,
+		"tun":         true,
+		"tunl0":       true,
+		"my-tun0":     true,
+		"vpn_tun1":    true,
+		"tailscale0":  true,
+		"nordlynx":    true,
+		"sing-box":    true,
+		"wlan0":       false,
+		"rmnet_data0": false,
+		"eth0":        false,
+		"lo":          false,
+		"bad name":    false,
+		"tun+":        false,
 	}
 	for name, want := range matches {
 		if got := vpnInterfacePattern.MatchString(name); got != want {

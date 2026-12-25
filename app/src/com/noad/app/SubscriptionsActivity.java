@@ -117,18 +117,22 @@ public class SubscriptionsActivity extends Activity {
     private void renderList() {
         content.removeAllViews();
 
+        LinearLayout noteCard = new LinearLayout(this);
+        noteCard.setOrientation(LinearLayout.VERTICAL);
+        noteCard.setBackground(Ui.rounded(this, Ui.color(this, R.color.surface_container), 20));
+        noteCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
         TextView note = Ui.text(this,
                 "外部规则集分为「拦截规则」（黑名单）和「放行规则」（白名单）两类，分别缓存、分别导入。"
                         + "放行规则优先级更高，可用于解除误拦截。增删、停用或更换订阅地址后，请点击下方按钮立即更新全部规则；"
                         + "更新失败时会保留上次缓存的旧规则。"
                         + "常用推荐规则集已移至「导入」页面，可在其中展开推荐菜单填充。",
-                12.5f, R.color.secondary, Ui.regular(this));
+                13f, R.color.secondary, Ui.regular(this));
         note.setLineSpacing(Ui.dp(this, 2f), 1f);
+        noteCard.addView(note);
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.topMargin = Ui.dp(this, 16);
-        nlp.bottomMargin = Ui.dp(this, 2);
-        content.addView(note, nlp);
+        nlp.topMargin = Ui.dp(this, 6);
+        content.addView(noteCard, nlp);
 
         blockImportButton = null;
         allowImportButton = null;
@@ -190,9 +194,10 @@ public class SubscriptionsActivity extends Activity {
                             ? "还没有放行规则集\n\n点击本节右上角「导入」添加白名单规则集。"
                             : "还没有拦截规则集\n\n点击本节右上角「导入」添加黑名单规则集。",
                     13.5f, R.color.secondary, Ui.regular(this));
+            emptyText.setTextSize(14f);
             emptyText.setGravity(Gravity.CENTER);
             emptyText.setLineSpacing(Ui.dp(this, 3f), 1f);
-            emptyText.setPadding(Ui.dp(this, 20), Ui.dp(this, 22), Ui.dp(this, 20), Ui.dp(this, 22));
+            emptyText.setPadding(Ui.dp(this, 24), Ui.dp(this, 28), Ui.dp(this, 24), Ui.dp(this, 28));
             empty.addView(emptyText, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             content.addView(empty);
@@ -207,20 +212,19 @@ public class SubscriptionsActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.topMargin = Ui.dp(this, 18);
-        hlp.bottomMargin = Ui.dp(this, 6);
+        hlp.topMargin = Ui.dp(this, 22);
+        hlp.bottomMargin = Ui.dp(this, 8);
         row.setLayoutParams(hlp);
-        row.setPadding(Ui.dp(this, 4), 0, 0, 0);
+        row.setPadding(Ui.dp(this, 8), 0, 0, 0);
 
-        TextView titleView = Ui.text(this, title, 13f, R.color.blue, Ui.medium(this));
-        titleView.setLetterSpacing(0.05f);
+        TextView titleView = Ui.text(this, title, 14f, R.color.secondary, Ui.semibold(this));
+        titleView.setLetterSpacing(0.01f);
         row.addView(titleView, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView action = Ui.textButton(this, "导入", importClick);
-        action.setMinHeight(Ui.dp(this, 34));
-        action.setMinWidth(Ui.dp(this, 48));
-        action.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        TextView action = Ui.chip(this, "导入", false, importClick);
+        action.setMinHeight(Ui.dp(this, 36));
+        action.setMinWidth(Ui.dp(this, 56));
         action.setContentDescription("导入" + title);
         row.addView(action);
         row.setTag(action);

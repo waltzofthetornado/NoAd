@@ -61,10 +61,11 @@ func (c Config) Render() []byte {
 }
 
 func SaveConfig(dataDir string, c Config) error {
-	if err := c.Validate(); err != nil {
+	normalized, err := normalizeConfig(c)
+	if err != nil {
 		return err
 	}
-	return atomicWrite(configPath(dataDir), c.Render(), 0600)
+	return atomicWrite(configPath(dataDir), normalized.Render(), 0600)
 }
 
 func parseBoolValue(s string) (bool, error) {
@@ -80,60 +81,100 @@ func parseBoolValue(s string) (bool, error) {
 
 func parseUpstreams(s string) ([]string, error) {
 	fields := strings.Fields(s)
-	if len(fields) == 0 {
-		return nil, fmt.Errorf("dns_upstreams cannot be empty")
-	}
-	if len(fields) > 8 {
-		return nil, fmt.Errorf("too many dns_upstreams (max 8)")
-	}
-	out := make([]string, 0, len(fields))
-	for _, f := range fields {
-		addr, err := normalizeUpstream(f)
-		if err != nil {
-			return nil, fmt.Errorf("invalid DNS upstream %q: %w", f, err)
-		}
-		out = append(out, addr)
-	}
-	return out, nil
+	return normalizeUpstreams(fields)
 }
 
 func normalizeUpstream(s string) (string, error) {
-	host := s
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", fmt.Errorf("empty address")
+	}
+	host := ""
 	port := 53
+	portText := ""
+	portSpecified := false
 	if strings.HasPrefix(s, "[") {
-		if h, p, err := net.SplitHostPort(s); err == nil {
-			host, port = h, atoiDefault(p, 0)
+		if strings.HasSuffix(s, "]") {
+			host = s[1 : len(s)-1]
 		} else {
-			host = strings.Trim(s, "[]")
+			h, p, err := net.SplitHostPort(s)
+			if err != nil {
+				return "", fmt.Errorf("invalid bracketed address")
+			}
+			host, portText = h, p
+			portSpecified = true
 		}
+		if !strings.Contains(host, ":") {
+			return "", fmt.Errorf("only IPv6 addresses may be bracketed")
+		}
+	} else if ip := net.ParseIP(s); ip != nil {
+		host = s
 	} else if strings.Count(s, ":") == 1 {
 		h, p, err := net.SplitHostPort(s)
 		if err != nil {
 			return "", err
 		}
-		host, port = h, atoiDefault(p, 0)
+		host, portText = h, p
+		portSpecified = true
+	} else {
+		return "", fmt.Errorf("only IP addresses are supported")
 	}
-	if net.ParseIP(host) == nil {
+	if portSpecified {
+		if portText == "" {
+			return "", fmt.Errorf("invalid port")
+		}
+		if strings.Trim(portText, "0123456789") != "" {
+			return "", fmt.Errorf("invalid port")
+		}
+		p, err := strconv.Atoi(portText)
+		if err != nil {
+			return "", fmt.Errorf("invalid port")
+		}
+		port = p
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
 		return "", fmt.Errorf("only IP addresses are supported")
 	}
 	if port < 1 || port > 65535 {
 		return "", fmt.Errorf("invalid port")
 	}
-	if strings.Contains(host, ":") {
-		return net.JoinHostPort(host, strconv.Itoa(port)), nil
+	// Use one canonical spelling for each parsed address. In particular this
+	// compresses IPv6 and folds IPv4-mapped IPv6 addresses to dotted IPv4.
+	canonical := ip.String()
+	if strings.Contains(canonical, ":") {
+		return net.JoinHostPort(canonical, strconv.Itoa(port)), nil
 	}
 	if port == 53 {
-		return host, nil
+		return canonical, nil
 	}
-	return net.JoinHostPort(host, strconv.Itoa(port)), nil
+	return net.JoinHostPort(canonical, strconv.Itoa(port)), nil
 }
 
-func atoiDefault(s string, d int) int {
-	n, err := strconv.Atoi(s)
-	if err != nil {
-		return d
+// normalizeUpstreams trims, validates, canonicalizes and deduplicates the
+// list while preserving the user's order. Plain IP literals are deliberate:
+// encrypted DNS transports are not understood by NoAd's probe/download paths.
+func normalizeUpstreams(input []string) ([]string, error) {
+	if len(input) == 0 {
+		return nil, fmt.Errorf("dns_upstreams cannot be empty")
 	}
-	return n
+	if len(input) > 8 {
+		return nil, fmt.Errorf("too many dns_upstreams (max 8)")
+	}
+	seen := make(map[string]struct{}, len(input))
+	out := make([]string, 0, len(input))
+	for _, raw := range input {
+		addr, err := normalizeUpstream(raw)
+		if err != nil {
+			return nil, fmt.Errorf("invalid DNS upstream %q: %w", strings.TrimSpace(raw), err)
+		}
+		if _, ok := seen[addr]; ok {
+			continue
+		}
+		seen[addr] = struct{}{}
+		out = append(out, addr)
+	}
+	return out, nil
 }
 
 func (c *Config) Apply(key, value string) error {
@@ -201,21 +242,25 @@ func (c *Config) Apply(key, value string) error {
 }
 
 func (c Config) Validate() error {
+	_, err := normalizeConfig(c)
+	return err
+}
+
+// normalizeConfig returns a validated copy with canonical upstreams. Callers
+// must persist the returned copy where possible, not merely call Validate.
+func normalizeConfig(c Config) (Config, error) {
 	if c.CleanupIntervalHours < 1 || c.CleanupIntervalHours > 720 {
-		return fmt.Errorf("invalid cleanup_interval_hours")
+		return Config{}, fmt.Errorf("invalid cleanup_interval_hours")
 	}
 	if c.HostsUpdateIntervalHours < 1 || c.HostsUpdateIntervalHours > 8760 {
-		return fmt.Errorf("invalid hosts_update_interval_hours")
+		return Config{}, fmt.Errorf("invalid hosts_update_interval_hours")
 	}
-	if len(c.DNSUpstreams) == 0 {
-		return fmt.Errorf("dns_upstreams cannot be empty")
+	upstreams, err := normalizeUpstreams(c.DNSUpstreams)
+	if err != nil {
+		return Config{}, err
 	}
-	for _, u := range c.DNSUpstreams {
-		if _, err := normalizeUpstream(u); err != nil {
-			return fmt.Errorf("invalid dns upstream %q", u)
-		}
-	}
-	return nil
+	c.DNSUpstreams = upstreams
+	return c, nil
 }
 
 // LoadConfig reads config.conf. Missing keys fall back to defaults, so new

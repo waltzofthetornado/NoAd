@@ -42,6 +42,11 @@ case "$1" in
     notify_daemon
     printf '{"ok":true}\n'
     ;;
+  dns-test)
+    shift
+    [ "$#" -ge 1 ] || fail "usage: dns-test SERVER..."
+    exec "$BIN" dns test "$@"
+    ;;
   update-hosts|hosts-update)
     "$BIN" hosts build --fetch
     rc=$?
@@ -87,6 +92,21 @@ case "$1" in
   app-exclude-set)
     [ "$#" -eq 2 ] || fail "usage: app-exclude-set FILE"
     "$BIN" app-exclude set "$2"
+    rc=$?
+    [ "$rc" -eq 0 ] && notify_daemon
+    exit "$rc"
+    ;;
+  backup-export)
+    [ "$#" -eq 2 ] || fail "usage: backup-export FILE"
+    exec "$BIN" backup export "$2"
+    ;;
+  backup-preview)
+    [ "$#" -eq 2 ] || fail "usage: backup-preview FILE"
+    exec "$BIN" backup preview "$2"
+    ;;
+  backup-import)
+    [ "$#" -eq 2 ] || fail "usage: backup-import FILE"
+    "$BIN" backup import "$2"
     rc=$?
     [ "$rc" -eq 0 ] && notify_daemon
     exit "$rc"

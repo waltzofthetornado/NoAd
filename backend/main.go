@@ -29,6 +29,15 @@ func main() {
 		code = cmdSubscriptions(args)
 	case "app-exclude":
 		code = cmdAppExclude(args)
+	case "backup":
+		code = cmdBackup(args)
+	case "dns":
+		if len(args) > 1 && args[0] == "test" {
+			code = cmdDNSTest(args[1:])
+		} else {
+			printJSON(map[string]any{"ok": false, "error": "usage: dns test SERVER..."})
+			code = 1
+		}
 	case "clean":
 		code = cmdClean(args)
 	case "logs":
@@ -59,6 +68,8 @@ Usage:
   noad rules get | rules install --custom-hosts F --allowlist F
   noad subscriptions get | subscriptions set FILE
   noad app-exclude get | app-exclude set FILE
+  noad backup export FILE | backup preview FILE | backup import FILE
+  noad dns test SERVER...
   noad clean [--dry-run] [--human]
   noad logs list | logs tail --file NAME [--lines N] | logs bundle [--lines N]
   noad firewall cleanup

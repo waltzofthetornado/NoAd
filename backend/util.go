@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	Version          = "1.2.1"
+	Version          = "1.3.0"
 	DefaultDataDir   = "/data/adb/noad"
 	DefaultModuleDir = "/data/adb/modules/noad"
 
@@ -225,21 +225,24 @@ func testMarkSupport() error {
 	return nil
 }
 
+const upstreamProbeAttemptTimeout = 2 * time.Second
+
+// A well-known public resolver on the DNS port. This is deliberately unrelated
+// to the configured forwarders: redirect verification only needs an unmarked
+// packet addressed to some port-53 server, which the firewall must intercept.
+var localDNSRedirectTarget = "223.5.5.5:53"
+
 // testMarkedUpstream verifies two critical assumptions before redirects are
 // left active: SO_MARK succeeds, and sockets carrying our high-bit fwmark still
-// follow Android's default network routing. It queries a public DNS server
-// directly through a marked socket, bypassing the local DNS filter.
+// follow Android's default network routing. Every configured endpoint is
+// tried, each with a bounded timeout, so an unreachable first choice cannot
+// mask a later working resolver.
 func testMarkedUpstream(cfg Config) error {
 	query, id := buildDNSQuery("example.com", 1)
 	upstreams := normalizeUpstreamList(cfg.DNSUpstreams)
 	var lastErr error
-	tried := 0
 	for _, up := range upstreams {
-		if tried >= 2 {
-			break
-		}
-		tried++
-		reply, err := exchangeRawDNSOne(context.Background(), query, upstreamEndpoint(up), "udp", time.Now().Add(2*time.Second))
+		reply, err := exchangeRawDNSOne(context.Background(), query, upstreamEndpoint(up), "udp", time.Now().Add(upstreamProbeAttemptTimeout))
 		if err == nil && len(reply) >= 12 && binary.BigEndian.Uint16(reply[0:2]) == id && dnsFlags(reply)&0x8000 != 0 {
 			return nil
 		}
@@ -259,12 +262,13 @@ func testMarkedUpstream(cfg Config) error {
 // installed: an unmarked UDP query to a public upstream must be redirected to
 // our resolver, which answers the reserved self-test rule with 0.0.0.0. If iptables
 // rules were removed or the local resolver is unhealthy, the query would
-// bypass us or fail, and the caller can take redirects down safely.
+// bypass us or fail, and the caller can take redirects down safely. The probe
+// target is independent of the configured upstream list, which may use custom
+// ports or begin with an IPv6-only address.
 func testLocalDNSRedirect(cfg Config) error {
 	query, id := buildDNSQuery(dnsSelfTestName, 1)
-	upstreams := normalizeUpstreamList(cfg.DNSUpstreams)
 	d := net.Dialer{Timeout: 3 * time.Second}
-	c, err := d.Dial("udp", upstreamEndpoint(upstreams[0]))
+	c, err := d.Dial("udp", localDNSRedirectTarget)
 	if err != nil {
 		return err
 	}

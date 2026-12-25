@@ -1,15 +1,19 @@
 package com.noad.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.text.format.Formatter;
 import android.view.Gravity;
@@ -33,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 /** Main NoAd settings screen. UI is built in code and follows Material 3 settings conventions. */
 public class MainActivity extends Activity {
     private static final int REQ_RULES = 41;
+    private static final int REQ_STATS_NOTIFICATION = 42;
     static final int TAB_PROTECTION = 0;
     static final int TAB_RULES = 1;
     static final int TAB_LOGS = 2;
@@ -53,6 +58,8 @@ public class MainActivity extends Activity {
     private boolean actionBusy;
     private boolean hasResumed;
     private Dialog activeProgress;
+    private boolean pendingStatsNotificationEnable;
+    private boolean pendingStatsNotificationSettings;
     private int currentTab = TAB_PROTECTION;
     private final int[] tabScrollY = new int[TAB_COUNT];
     private Integer pendingScrollY;
@@ -93,6 +100,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         Ui.applySystemBars(this);
+        handleStatsNotificationResume();
         if (hasResumed && !actionBusy) {
             reloadStatus(false);
         }
@@ -126,13 +134,22 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.color(this, R.color.bg));
 
-        LinearLayout bar = Ui.topBar(this, "NoAd", false);
+        // HyperOS-style large title with the refresh action overlaid at the end of the title row.
+        // (Ui.largeTitleBar is a vertical block; the FrameLayout keeps the button beside the title.)
         refreshButton = Ui.iconButton(this, R.drawable.ic_refresh, R.color.blue, "刷新状态", v -> {
             if (!loadingStatus && !actionBusy) reloadStatus(false);
         });
         refreshButton.setAlpha(0.3f);
-        bar.addView(refreshButton);
-        root.addView(bar);
+        FrameLayout header = new FrameLayout(this);
+        header.addView(Ui.largeTitleBar(this, "NoAd", "清爽、安静的广告过滤"),
+                new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44),
+                Gravity.END | Gravity.TOP);
+        rlp.topMargin = Ui.dp(this, 12);
+        rlp.rightMargin = Ui.dp(this, 8);
+        header.addView(refreshButton, rlp);
+        root.addView(header);
 
         scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
@@ -219,6 +236,9 @@ public class MainActivity extends Activity {
                 case TAB_MORE:
                     addWarnings();
                     addStatsSection();
+                    addStatsNotificationSection();
+                    addAppearance();
+                    addDataSection();
                     addAbout();
                     addFooter();
                     break;
@@ -331,13 +351,14 @@ public class MainActivity extends Activity {
         boolean active = enabled && status.moduleFound && status.daemonRunning;
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
-        hero.setBackground(Ui.rounded(this,
-                Ui.color(this, active ? R.color.hero_bg : R.color.hero_off_bg), 28));
+        hero.setBackground(Ui.gradient(this,
+                Ui.color(this, active ? R.color.hero_start : R.color.hero_off_start),
+                Ui.color(this, active ? R.color.hero_end : R.color.hero_off_end), 30));
         hero.setClipToOutline(true);
-        hero.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18));
+        hero.setPadding(Ui.dp(this, 22), Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 20));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.topMargin = Ui.dp(this, 4);
+        hlp.topMargin = Ui.dp(this, 6);
         hero.setLayoutParams(hlp);
 
         LinearLayout top = new LinearLayout(this);
@@ -346,8 +367,8 @@ public class MainActivity extends Activity {
 
         FrameLayout badge = new FrameLayout(this);
         badge.setBackground(Ui.rounded(this,
-                Ui.color(this, active ? R.color.hero_badge : R.color.hero_off_badge), 22));
-        badge.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+                Ui.color(this, active ? R.color.hero_badge : R.color.hero_off_badge), 23));
+        badge.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
         ImageView shield = Ui.iconView(this, R.drawable.ic_shield,
                 Ui.color(this, active ? R.color.hero_icon : R.color.hero_off_icon), 24);
         badge.addView(shield, new FrameLayout.LayoutParams(
@@ -358,11 +379,11 @@ public class MainActivity extends Activity {
         titles.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        tlp.leftMargin = Ui.dp(this, 12);
+        tlp.leftMargin = Ui.dp(this, 14);
         titles.setLayoutParams(tlp);
 
-        TextView title = Ui.text(this, active ? "保护已开启" : "保护已暂停", 21f,
-                active ? R.color.hero_on : R.color.hero_off_on, Ui.medium(this));
+        TextView title = Ui.text(this, active ? "保护已开启" : "保护已暂停", 22f,
+                active ? R.color.hero_on : R.color.hero_off_on, Ui.semibold(this));
         titles.addView(title);
         String heroSub;
         if (!status.moduleFound) heroSub = "NoAd 模块不可用";
@@ -375,7 +396,7 @@ public class MainActivity extends Activity {
                 active ? R.color.hero_sub : R.color.hero_off_sub, Ui.regular(this));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        slp.topMargin = Ui.dp(this, 2);
+        slp.topMargin = Ui.dp(this, 3);
         sub.setLayoutParams(slp);
         titles.addView(sub);
         top.addView(titles);
@@ -395,7 +416,7 @@ public class MainActivity extends Activity {
         summary.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams smlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        smlp.topMargin = Ui.dp(this, 14);
+        smlp.topMargin = Ui.dp(this, 16);
         summary.setLayoutParams(smlp);
         hero.addView(summary);
 
@@ -428,8 +449,9 @@ public class MainActivity extends Activity {
     private void addWarningCard(String titleText, String bodyText) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.rounded(this, Ui.color(this, R.color.error_card), 16));
-        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+        card.setBackground(Ui.rounded(this, Ui.color(this, R.color.error_card), 22));
+        card.setClipToOutline(true);
+        card.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(this, 14);
@@ -440,7 +462,9 @@ public class MainActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         View tile = Ui.iconTile(this, R.drawable.ic_warning, R.color.orange);
         top.addView(tile);
-        TextView title = Ui.text(this, titleText, 15.5f, R.color.label, Ui.semibold(this));
+        // error_card is derived from the dynamic error role, so the matching
+        // on_error_container text tokens (not raw colours) keep warnings readable in every palette.
+        TextView title = Ui.text(this, titleText, 15.5f, R.color.on_error_container, Ui.semibold(this));
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         tlp.leftMargin = Ui.dp(this, 10);
@@ -448,7 +472,8 @@ public class MainActivity extends Activity {
         top.addView(title);
         card.addView(top);
 
-        TextView body = Ui.text(this, bodyText, 12.5f, R.color.secondary, Ui.regular(this));
+        TextView body = Ui.text(this, bodyText, 13f, R.color.on_error_container, Ui.regular(this));
+        body.setAlpha(0.82f);
         body.setLineSpacing(Ui.dp(this, 2f), 1f);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -532,6 +557,9 @@ public class MainActivity extends Activity {
         addRow(dnsCard, Ui.row(this, R.drawable.ic_apps, R.color.pink, "排除应用",
                 appExcludeSubtitle(), null, true, maintain,
                 v -> startForMaintain(AppExcludeActivity.class)), true);
+        addRow(dnsCard, Ui.row(this, R.drawable.ic_globe, R.color.blue, "DNS 上游",
+                dnsUpstreamSubtitle(), null, true, maintain,
+                v -> startForMaintain(UpstreamActivity.class)), false);
         content.addView(dnsCard);
 
         content.addView(Ui.sectionLabel(this, "域名工具"));
@@ -541,7 +569,8 @@ public class MainActivity extends Activity {
                 v -> startForMaintain(AiAnalyzeActivity.class)), true);
         content.addView(toolsCard);
 
-        addInfoNote("Hosts 规则对所有应用生效；排除应用只会绕过 DNS 透明过滤。");
+        addInfoNote("排除应用启用时，全局 Hosts 规则会暂停，DNS 透明过滤对其余应用生效并跳过已排除应用；"
+                + "若系统不支持 UID 绕过或应用 UID 暂不可用，透明过滤会整体暂停，避免排除应用断网。");
     }
 
     private void addInfoNote(String text) {
@@ -657,7 +686,7 @@ public class MainActivity extends Activity {
 
     private String appExcludeSubtitle() {
         if (status.appExcludeCount <= 0) {
-            return "选择不经过 DNS 过滤的应用（Hosts 仍生效）";
+            return "选择不经过过滤的应用（启用后全局 Hosts 暂停）";
         }
         String count = status.appExcludeCount + " 个应用";
         if (!status.moduleFound || !status.daemonRunning) return count + " · 等待后台服务";
@@ -668,7 +697,15 @@ public class MainActivity extends Activity {
         if (status.runtime.appExcludePaused) {
             return count + " · 系统不支持 UID 匹配，已暂停透明过滤";
         }
-        return count + " · Hosts 仍生效";
+        return count + " · 全局 Hosts 暂停 · DNS 已跳过";
+    }
+
+    private String dnsUpstreamSubtitle() {
+        String upstreams = status.config.dnsUpstreams;
+        if (upstreams == null || upstreams.trim().isEmpty()) {
+            return "设置本地 DNS 查询使用的上游服务器";
+        }
+        return shorten(upstreams.trim(), 48);
     }
 
     private String cleanupSubtitle() {
@@ -702,6 +739,92 @@ public class MainActivity extends Activity {
         card.addView(Ui.statRow(this, title, value));
     }
 
+    private void addStatsNotificationSection() {
+        content.addView(Ui.sectionLabel(this, "通知栏统计"));
+        LinearLayout card = Ui.card(this);
+        boolean enabled = StatsNotificationService.isEnabled(this);
+        boolean permitted = StatsNotificationService.hasNotificationPermission(this);
+        MaterialSwitch sw = makeSwitch(enabled && permitted, true,
+                (v, checked) -> onStatsNotificationToggled(v, checked));
+        sw.setContentDescription("通知栏常驻统计开关");
+        addRow(card, Ui.row(this, R.drawable.ic_log, R.color.blue, "通知栏常驻统计",
+                statsNotificationSubtitle(), sw, false, true, null), true);
+        content.addView(card);
+        addInfoNote("开启后会在通知栏常驻显示今日及累计拦截数据；仅在你授予通知权限后生效，关闭后立即移除通知。");
+    }
+
+    private String statsNotificationSubtitle() {
+        boolean armed = StatsNotificationService.isEnabled(this);
+        boolean permitted = StatsNotificationService.hasNotificationPermission(this);
+        if (!armed) return "在通知栏常驻显示今日与累计拦截数据";
+        if (!permitted) return "需要通知权限 · 点击开关重新授权";
+        return "今日拦截 " + number(status.stats.dnsBlocked)
+                + " 次 · 累计 " + number(status.stats.totalDnsBlocked) + " 次";
+    }
+
+    private void onStatsNotificationToggled(MaterialSwitch view, boolean checked) {
+        if (!checked) {
+            StatsNotificationService.setEnabled(this, false);
+            StatsNotificationService.stop(this);
+            AppLog.i("stats-notify", "通知栏常驻统计已关闭");
+            if (status != null) render();
+            return;
+        }
+        if (StatsNotificationService.hasNotificationPermission(this)) {
+            StatsNotificationService.setEnabled(this, true);
+            StatsNotificationService.start(this);
+            AppLog.i("stats-notify", "通知栏常驻统计已开启");
+            if (status != null) render();
+            return;
+        }
+        StatsNotificationService.setEnabled(this, false);
+        boolean runtimeNeeded = Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED;
+        if (runtimeNeeded) {
+            view.setChecked(false, false);
+            pendingStatsNotificationEnable = true;
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQ_STATS_NOTIFICATION);
+            return;
+        }
+        view.setChecked(false, false);
+        MaterialDialog.showConfirm(this, "通知权限未开启",
+                "需要允许 NoAd 发送通知，才能开启通知栏常驻统计。请在系统通知设置中开启后返回。",
+                "去设置", "取消", false, () -> {
+                    pendingStatsNotificationSettings = true;
+                    openNotificationSettings();
+                });
+    }
+
+    private void handleStatsNotificationResume() {
+        if (pendingStatsNotificationSettings) {
+            pendingStatsNotificationSettings = false;
+            if (StatsNotificationService.hasNotificationPermission(this)) {
+                StatsNotificationService.setEnabled(this, true);
+                AppLog.i("stats-notify", "通知权限已授予，通知栏常驻统计开启");
+            }
+        }
+        if (StatsNotificationService.isEnabled(this)
+                && StatsNotificationService.hasNotificationPermission(this)) {
+            StatsNotificationService.start(this);
+        } else {
+            StatsNotificationService.stop(this);
+        }
+    }
+
+    private void openNotificationSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            startActivity(intent);
+        } catch (Exception e) {
+            AppLog.w("stats-notify", "无法打开通知设置: " + e.getMessage());
+            MaterialDialog.showAlert(this, "无法打开系统设置",
+                    "请手动在系统设置 → 应用 → NoAd → 通知中允许通知。", "好", null);
+        }
+    }
+
     private void addAbout() {
         content.addView(Ui.sectionLabel(this, "关于"));
         LinearLayout card = Ui.card(this);
@@ -712,6 +835,46 @@ public class MainActivity extends Activity {
                 "从 GitHub Releases 下载更新包，随后手动刷入", null, true, canMaintain(),
                 v -> checkForUpdates()), false);
         content.addView(card);
+    }
+
+    // ---------------------------------------------------------------------
+    // Appearance (theme colour source chooser)
+
+    private void addAppearance() {
+        content.addView(Ui.sectionLabel(this, "外观"));
+        LinearLayout card = Ui.card(this);
+        // The coloured dot is a small visual preview of the active accent; Ui.row's icon tile
+        // is tinted with the same primary role.
+        TextView dot = Ui.text(this, "●", 17f, R.color.blue, Ui.regular(this));
+        addRow(card, Ui.row(this, R.drawable.ic_palette, R.color.blue, "主题颜色",
+                "当前：" + ThemeManager.modeLabel(this)
+                        + (Ui.isNight(this) ? " · 深色模式" : " · 浅色模式"),
+                dot, true, true, v -> showAppearanceSheet()), true);
+        content.addView(card);
+        addInfoNote("Android 12 及以上跟随系统动态取色；旧版本会从壁纸自动提取主色。"
+                + "选择下方固定配色可覆盖自动取色，深浅色始终跟随系统。");
+    }
+
+    private void showAppearanceSheet() {
+        MaterialDialog.showActionSheet(this, "主题颜色", "选择取色方式，切换后会立即应用到全部界面。",
+                ThemeManager.OPTIONS, ThemeManager.selectedOption(this), this::applyAppearanceMode);
+    }
+
+    private void applyAppearanceMode(int index) {
+        if (index < 0 || index == ThemeManager.getMode(this)) return;
+        ThemeManager.setMode(this, index);
+        // The palette is rebuilt from the new mode; recreation rebuilds every view with its colours.
+        recreate();
+    }
+
+    private void addDataSection() {
+        content.addView(Ui.sectionLabel(this, "数据"));
+        LinearLayout card = Ui.card(this);
+        addRow(card, Ui.row(this, R.drawable.ic_download, R.color.blue, "备份与恢复",
+                "导出 / 导入配置、自定义规则、订阅和排除应用", null, true, canMaintain(),
+                v -> startForMaintain(BackupActivity.class)), true);
+        content.addView(card);
+        addInfoNote("备份不包含 AI 解析设置、API Key、日志、缓存和模块二进制文件。");
     }
 
     private void addFooter() {
@@ -929,6 +1092,28 @@ public class MainActivity extends Activity {
                         "好", null);
             });
         });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_STATS_NOTIFICATION) return;
+        pendingStatsNotificationEnable = false;
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                && StatsNotificationService.hasNotificationPermission(this);
+        if (granted) {
+            StatsNotificationService.setEnabled(this, true);
+            StatsNotificationService.start(this);
+            AppLog.i("stats-notify", "通知栏常驻统计已开启");
+            if (status != null) render();
+        } else {
+            StatsNotificationService.setEnabled(this, false);
+            if (status != null) render();
+            MaterialDialog.showAlert(this, "通知权限未开启",
+                    "没有通知权限，无法在通知栏显示统计。你可以在系统设置中为 NoAd 开启通知后再次打开此开关。",
+                    "好", null);
+        }
     }
 
     @Override

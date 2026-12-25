@@ -127,32 +127,28 @@ public class SubscriptionEditActivity extends Activity {
         scrollView.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        addFieldHeader(content, "名称", "显示在订阅列表中。留空时后台会根据订阅地址自动命名。");
+        LinearLayout nameCard = addFormCard(content, "名称",
+                "显示在订阅列表中。留空时后台会根据订阅地址自动命名。");
         nameEdit = createNameEditor();
         nameEdit.setText(initialName);
         nameEdit.setSelection(nameEdit.getText().length());
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nlp.topMargin = Ui.dp(this, 10);
-        content.addView(nameEdit, nlp);
+        nlp.topMargin = Ui.dp(this, 12);
+        nameCard.addView(nameEdit, nlp);
 
-        addFieldHeader(content, "订阅地址",
+        LinearLayout urlsCard = addFormCard(content, "订阅地址",
                 "每行一个 http/https 地址；同一规则集的镜像地址也可以用 | 分隔。更新时按顺序尝试，任意一个成功即可。");
         urlsEdit = createUrlsEditor();
         urlsEdit.setText(initialUrls);
         urlsEdit.setSelection(urlsEdit.getText().length());
         LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 156));
-        ulp.topMargin = Ui.dp(this, 10);
-        content.addView(urlsEdit, ulp);
+        ulp.topMargin = Ui.dp(this, 12);
+        urlsCard.addView(urlsEdit, ulp);
 
-        addFieldHeader(content, "规则类型",
+        LinearLayout typeCard = addFormCard(content, "规则类型",
                 "拦截规则用于屏蔽匹配域名；放行规则优先级更高，用于解除误拦截。两类规则分别缓存、分别导入。");
-        LinearLayout categoryCard = Ui.card(this);
-        LinearLayout.LayoutParams cclp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cclp.topMargin = Ui.dp(this, 10);
-        categoryCard.setLayoutParams(cclp);
         allowSwitch = new MaterialSwitch(this);
         allowSwitch.setChecked(SubscriptionCategories.ALLOW.equals(initialCategory), false);
         allowSwitch.setContentDescription("作为放行规则（白名单）");
@@ -160,13 +156,12 @@ public class SubscriptionEditActivity extends Activity {
                 "关闭为拦截规则（黑名单）；开启为放行规则，放行规则优先级更高。",
                 allowSwitch, false, true,
                 v -> allowSwitch.setChecked(!allowSwitch.isChecked(), true));
-        Ui.addRow(categoryCard, categoryRow, true);
-        content.addView(categoryCard);
+        Ui.addRow(typeCard, categoryRow, false);
 
         LinearLayout statusCard = Ui.card(this);
         LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sclp.topMargin = Ui.dp(this, 20);
+        sclp.topMargin = Ui.dp(this, 14);
         statusCard.setLayoutParams(sclp);
         enabledSwitch = new MaterialSwitch(this);
         enabledSwitch.setChecked(initialEnabled, false);
@@ -183,34 +178,25 @@ public class SubscriptionEditActivity extends Activity {
         }
 
         if (!isNew) {
-            LinearLayout deleteCard = Ui.card(this);
-            LinearLayout.LayoutParams dclp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            dclp.topMargin = Ui.dp(this, 20);
-            deleteCard.setLayoutParams(dclp);
-            deleteCard.setBackground(null);
             TextView deleteButton = Ui.text(this, "删除规则集", 15f, R.color.red, Ui.medium(this));
             deleteButton.setGravity(Gravity.CENTER);
-            deleteButton.setMinHeight(Ui.dp(this, 48));
+            deleteButton.setMinHeight(Ui.dp(this, 50));
             deleteButton.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
             deleteButton.setBackground(Ui.rounded(this, Ui.color(this, R.color.error_container), 24));
+            deleteButton.setClipToOutline(true);
             deleteButton.setClickable(true);
             deleteButton.setFocusable(true);
             deleteButton.setForeground(Ui.ripple(this, Ui.color(this, R.color.pressed)));
             deleteButton.setOnClickListener(v -> confirmDelete());
             LinearLayout.LayoutParams dbp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            dbp.leftMargin = Ui.dp(this, 16);
-            dbp.rightMargin = Ui.dp(this, 16);
-            dbp.topMargin = Ui.dp(this, 10);
-            dbp.bottomMargin = Ui.dp(this, 10);
-            deleteCard.addView(deleteButton, dbp);
-            content.addView(deleteCard);
+            dbp.topMargin = Ui.dp(this, 20);
+            content.addView(deleteButton, dbp);
         }
 
         TextView footer = Ui.text(this,
                 "删除或停用后，规则会立即重新生效；新增或更换地址后，请点击「立即更新全部规则」下载规则。",
-                12f, R.color.tertiary, Ui.regular(this));
+                12.5f, R.color.tertiary, Ui.regular(this));
         footer.setGravity(Gravity.CENTER);
         footer.setLineSpacing(Ui.dp(this, 2f), 1f);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
@@ -227,7 +213,7 @@ public class SubscriptionEditActivity extends Activity {
         LinearLayout card = Ui.card(this);
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardLp.topMargin = Ui.dp(this, 20);
+        cardLp.topMargin = Ui.dp(this, 14);
         card.setLayoutParams(cardLp);
 
         presetChevron = Ui.iconView(this, R.drawable.ic_chevron_right,
@@ -246,8 +232,8 @@ public class SubscriptionEditActivity extends Activity {
             RulesetPresets.Preset[] presets = RulesetPresets.forCategory(category);
             if (presets.length == 0) continue;
             TextView heading = Ui.text(this, SubscriptionCategories.label(category),
-                    12.5f, R.color.secondary, Ui.medium(this));
-            heading.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 6));
+                    13f, R.color.secondary, Ui.medium(this));
+            heading.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 4));
             presetList.addView(heading);
             for (final RulesetPresets.Preset preset : presets) {
                 TextView action = Ui.text(this, "使用", 14f, R.color.blue, Ui.semibold(this));
@@ -307,22 +293,25 @@ public class SubscriptionEditActivity extends Activity {
         Toast.makeText(this, "已填充推荐规则集，请检查后保存", Toast.LENGTH_SHORT).show();
     }
 
-    private void addFieldHeader(LinearLayout parent, String title, String description) {
-        TextView heading = Ui.text(this, title, 15f, R.color.label, Ui.medium(this));
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+    /** Groups a form label, helper text and its input inside one rounded HyperOS card. */
+    private LinearLayout addFormCard(LinearLayout parent, String title, String description) {
+        LinearLayout card = Ui.card(this);
+        card.setPadding(Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.topMargin = Ui.dp(this, 22);
-        hlp.leftMargin = Ui.dp(this, 2);
-        parent.addView(heading, hlp);
+        clp.topMargin = Ui.dp(this, 14);
+        card.setLayoutParams(clp);
 
+        TextView heading = Ui.text(this, title, 16f, R.color.label, Ui.semibold(this));
+        card.addView(heading);
         TextView desc = Ui.text(this, description, 13f, R.color.secondary, Ui.regular(this));
-        desc.setLineSpacing(Ui.dp(this, 1.5f), 1f);
+        desc.setLineSpacing(Ui.dp(this, 2f), 1f);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dlp.topMargin = Ui.dp(this, 5);
-        dlp.leftMargin = Ui.dp(this, 2);
-        dlp.rightMargin = Ui.dp(this, 2);
-        parent.addView(desc, dlp);
+        dlp.topMargin = Ui.dp(this, 6);
+        card.addView(desc, dlp);
+        parent.addView(card);
+        return card;
     }
 
     private EditText createNameEditor() {
@@ -332,7 +321,7 @@ public class SubscriptionEditActivity extends Activity {
         edit.setHintTextColor(Ui.color(this, R.color.tertiary));
         edit.setHint("例如：AdAway");
         edit.setBackground(Ui.fieldBackground(this));
-        edit.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        edit.setPadding(Ui.dp(this, 16), Ui.dp(this, 13), Ui.dp(this, 16), Ui.dp(this, 13));
         edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         edit.setSingleLine(true);
         edit.setMaxLines(1);
@@ -354,7 +343,8 @@ public class SubscriptionEditActivity extends Activity {
         edit.setHorizontallyScrolling(false);
         edit.setVerticalScrollBarEnabled(true);
         edit.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
-        edit.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        edit.setLineSpacing(Ui.dp(this, 2f), 1f);
+        edit.setPadding(Ui.dp(this, 16), Ui.dp(this, 13), Ui.dp(this, 16), Ui.dp(this, 13));
         return edit;
     }
 

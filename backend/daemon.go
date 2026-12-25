@@ -41,6 +41,13 @@ func runtimePath(dataDir string) string {
 	return filepath.Join(dataDir, "state", "runtime.json")
 }
 
+func appExcludeConfigured(appEx appExcludeState) bool {
+	// An unreadable/malformed exclusion configuration is also treated as
+	// configured: enabling global hosts blocking in that state could break the
+	// apps the user intended to exclude.
+	return appEx.Error != "" || len(appEx.Packages) > 0
+}
+
 func writeRuntime(dataDir string, rt RuntimeState) {
 	rt.UpdatedAt = time.Now().Unix()
 	_ = writeJSONAtomic(runtimePath(dataDir), rt, 0600)
@@ -156,7 +163,9 @@ func cmdDaemon(args []string) int {
 		// Never leave redirects aimed at a half-reconfigured or stopped local
 		// listener. In particular, the pre-firewall self-test below can return
 		// before a new rule set is installed.
-		_ = fw.Cleanup()
+		if err := fw.Cleanup(); err != nil {
+			log.Printf("reconcile pre-cleanup: %v", err)
+		}
 
 		rt = RuntimeState{DaemonPID: os.Getpid(), FirewallOK: false}
 		if vpn.Active {
@@ -169,10 +178,34 @@ func cmdDaemon(args []string) int {
 		} else if len(appEx.Packages) > 0 && len(appEx.UIDs) == 0 {
 			rt.AppExcludeError = "排除应用尚未解析到 UID，无法为它们绕过 DNS 透明过滤"
 		}
+
+		vpnPaused := cfg.Enabled && cfg.VPNCompat && vpn.Active
+		exclusionsActive := cfg.Enabled && appExcludeConfigured(appEx)
+		hostsNeutral := desiredHostsNeutral(cfg.Enabled, cfg.VPNCompat, vpn, appExcludeConfigured(appEx))
+		flagErr := setHostsNeutral(dd, hostsNeutral)
+		if flagErr != nil {
+			rt.HostsError = "设置 hosts 中性状态失败: " + flagErr.Error()
+		}
 		// Make sure hosts state follows configuration. The helper is idempotent
-		// and is also called from post-fs-data.sh.
-		if out, err := runMountsHelper(dd, "apply-hosts"); err != nil {
-			rt.HostsError = strings.TrimSpace(out + " " + err.Error())
+		// and is also called from post-fs-data.sh. The flag must already exist
+		// when called: mounts.sh then selects hosts.clean instead of blocked
+		// hosts. If a neutral switch fails, leave every DNS redirect down until
+		// a later retry makes the safe hosts state effective.
+		if flagErr == nil || !hostsNeutral {
+			if out, err := runMountsHelper(dd, "apply-hosts"); err != nil {
+				rt.HostsError = strings.TrimSpace(out + " " + err.Error())
+			}
+		}
+		if hostsNeutral && rt.HostsError != "" {
+			err := fw.Apply(FirewallSpec{})
+			if err != nil {
+				rt.FirewallError = err.Error()
+			} else {
+				rt.FirewallOK = true
+			}
+			writeRuntime(dd, rt)
+			log.Printf("无法切换到干净 hosts，已暂停全部过滤（hostsErr=%q firewallErr=%q）", rt.HostsError, rt.FirewallError)
+			return
 		}
 		if !cfg.Enabled {
 			if err := fw.Apply(FirewallSpec{}); err != nil {
@@ -185,6 +218,26 @@ func cmdDaemon(args []string) int {
 			return
 		}
 
+		if vpnPaused {
+			// VPNCompat suspends NoAd completely while a VPN/accelerator is
+			// active: DNS is already closed and its redirects were cleaned
+			// above, and mounts.sh has switched hosts to the clean file. Do not
+			// fall through to the UID-owner bypass path: that only avoided the
+			// VPN's own sockets and still broke DNS for all other apps.
+			rt.VPNPaused = true
+			rt.VPNPackage = vpn.Package
+			rt.VPNInterfaces = append([]string(nil), vpn.Interfaces...)
+			if err := fw.Apply(FirewallSpec{}); err != nil {
+				rt.FirewallError = err.Error()
+				rt.FirewallOK = false
+			} else {
+				rt.FirewallOK = true
+			}
+			writeRuntime(dd, rt)
+			log.Printf("VPN/加速器已启用，完整暂停 NoAd（hosts 使用干净文件，已关闭本地 DNS 并清除重定向；pkg=%q uids=%v ifaces=%v）", vpn.Package, vpn.UIDs, vpn.Interfaces)
+			return
+		}
+
 		hostSet, hostErr := loadHostSet(dd)
 		if hostErr != nil {
 			rt.DNSError = "规则文件不可用: " + hostErr.Error()
@@ -192,28 +245,18 @@ func cmdDaemon(args []string) int {
 			writeRuntime(dd, rt)
 			return
 		}
-		wantRedirect := cfg.DNSEnabled
-		vpnBypass := false
-		if wantRedirect && cfg.VPNCompat && vpn.Active {
-			vpnBypass = vpn.Package != "" && len(vpn.UIDs) > 0 && fw.ownerMatchSupported()
-			if !vpnBypass {
-				rt.VPNPaused = true
-				rt.VPNPackage = vpn.Package
-				rt.VPNInterfaces = append([]string(nil), vpn.Interfaces...)
-				if err := fw.Apply(FirewallSpec{}); err != nil {
-					rt.FirewallError = err.Error()
-					rt.FirewallOK = false
-				} else {
-					rt.FirewallOK = true
-				}
-				writeRuntime(dd, rt)
-				log.Printf("VPN/加速器已启用，暂停透明过滤（pkg=%q uids=%v ifaces=%v）", vpn.Package, vpn.UIDs, vpn.Interfaces)
-				return
-			}
-		}
+
 		var excludeBypassUIDs []int
-		if wantRedirect && appEx.Error == "" && len(appEx.Packages) > 0 {
-			if !fw.ownerMatchSupported() {
+		if cfg.DNSEnabled && exclusionsActive {
+			// Exclusion is implemented by skipping the redirect for the
+			// excluded UIDs, so normal apps remain filtered at DNS level. If
+			// those UIDs cannot be resolved or owner match is unsupported,
+			// pause interception rather than silently breaking excluded apps.
+			ownerOK := false
+			if appEx.Error == "" && len(appEx.Packages) > 0 && len(appEx.UIDs) > 0 {
+				ownerOK = fw.ownerMatchSupported()
+			}
+			if reason := appExcludePauseReason(appEx.Packages, appEx.UIDs, appEx.Error, ownerOK); reason != "" {
 				rt.AppExcludePaused = true
 				if err := fw.Apply(FirewallSpec{}); err != nil {
 					rt.FirewallError = err.Error()
@@ -222,10 +265,11 @@ func cmdDaemon(args []string) int {
 					rt.FirewallOK = true
 				}
 				writeRuntime(dd, rt)
-				log.Printf("当前内核不支持按 UID 匹配，无法排除应用，暂停透明过滤（apps=%d）", len(appEx.Packages))
+				log.Printf("排除应用无法安全绕过，已暂停透明 DNS 过滤（hosts 保持干净；%s）", reason)
 				return
 			}
 			excludeBypassUIDs = append([]int(nil), appEx.UIDs...)
+			log.Printf("排除应用已启用：hosts 使用干净文件；DNS 过滤对普通应用生效并跳过 UID %v（apps=%v）", excludeBypassUIDs, appEx.Packages)
 		}
 
 		dnsStarted := false
@@ -255,9 +299,6 @@ func cmdDaemon(args []string) int {
 		}
 		spec := FirewallSpec{
 			DNS: dnsStarted, DNS4: dnsStarted, DNS6: dnsStarted && dnsSrv != nil && dnsSrv.IPv6Ready(),
-		}
-		if vpnBypass {
-			spec.VPNUIDs = append([]int(nil), vpn.UIDs...)
 		}
 		spec.ExcludedUIDs = excludeBypassUIDs
 		if err := fw.Apply(spec); err != nil {

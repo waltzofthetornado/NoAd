@@ -113,8 +113,9 @@ public class LogsActivity extends Activity {
 
         noteView = Ui.text(this,
                 "",
-                12f, R.color.secondary, Ui.regular(this));
-        noteView.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20), Ui.dp(this, 2));
+                12.5f, R.color.secondary, Ui.regular(this));
+        noteView.setLineSpacing(Ui.dp(this, 1.8f), 1f);
+        noteView.setPadding(Ui.dp(this, 20), Ui.dp(this, 4), Ui.dp(this, 20), Ui.dp(this, 2));
         outer.addView(noteView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -131,14 +132,15 @@ public class LogsActivity extends Activity {
             final int index = i;
             TextView tab = Ui.text(this, TABS[i].label, 13.5f, R.color.label, Ui.medium(this));
             tab.setGravity(Gravity.CENTER);
-            tab.setMinHeight(Ui.dp(this, 34));
-            tab.setPadding(Ui.dp(this, 14), Ui.dp(this, 7), Ui.dp(this, 14), Ui.dp(this, 7));
+            tab.setMinHeight(Ui.dp(this, 36));
+            tab.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
             tab.setClickable(true);
             tab.setFocusable(true);
+            tab.setForeground(Ui.ripple(this, Ui.color(this, R.color.pressed)));
             tab.setOnClickListener(v -> selectTab(index, true));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = Ui.dp(this, 7);
+            lp.rightMargin = Ui.dp(this, 8);
             tabs.addView(tab, lp);
             tabViews[i] = tab;
         }
@@ -148,13 +150,13 @@ public class LogsActivity extends Activity {
         quickAddBar = new LinearLayout(this);
         quickAddBar.setOrientation(LinearLayout.HORIZONTAL);
         quickAddBar.setGravity(Gravity.CENTER_VERTICAL);
-        quickAddBar.setBackground(Ui.rounded(this, Ui.color(this, R.color.fill), 10));
-        quickAddBar.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 4), 0);
+        quickAddBar.setBackground(Ui.rounded(this, Ui.color(this, R.color.fill), 24));
+        quickAddBar.setPadding(Ui.dp(this, 18), 0, Ui.dp(this, 4), 0);
 
         quickAddInput = new EditText(this);
         quickAddInput.setHint("输入或点击日志域名");
         quickAddInput.setSingleLine(true);
-        quickAddInput.setTextSize(14f);
+        quickAddInput.setTextSize(14.5f);
         quickAddInput.setTextColor(Ui.color(this, R.color.label));
         quickAddInput.setHintTextColor(Ui.color(this, R.color.tertiary));
         quickAddInput.setBackground(null);
@@ -166,7 +168,7 @@ public class LogsActivity extends Activity {
         quickAddInput.setTypeface(Ui.regular(this));
         quickAddInput.setContentDescription("AI 解析和快捷规则共用的域名");
         quickAddBar.addView(quickAddInput, new LinearLayout.LayoutParams(
-                0, Ui.dp(this, 42), 1f));
+                0, Ui.dp(this, 44), 1f));
 
         quickAllowButton = Ui.textButton(this, "放行规则", v -> quickAddRule(true));
         quickAllowButton.setContentDescription("快捷添加放行规则");
@@ -180,7 +182,7 @@ public class LogsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         quickLp.leftMargin = Ui.dp(this, 16);
         quickLp.rightMargin = Ui.dp(this, 16);
-        quickLp.topMargin = Ui.dp(this, 6);
+        quickLp.topMargin = Ui.dp(this, 8);
         outer.addView(quickAddBar, quickLp);
         quickAddBar.setVisibility(View.GONE);
 
@@ -194,22 +196,22 @@ public class LogsActivity extends Activity {
         aiQuickBar.addView(aiQuickButton);
         LinearLayout.LayoutParams aiLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        aiLp.leftMargin = Ui.dp(this, 8);
-        aiLp.rightMargin = Ui.dp(this, 8);
-        aiLp.topMargin = Ui.dp(this, 2);
+        aiLp.leftMargin = Ui.dp(this, 10);
+        aiLp.rightMargin = Ui.dp(this, 10);
+        aiLp.topMargin = Ui.dp(this, 4);
         outer.addView(aiQuickBar, aiLp);
         aiQuickBar.setVisibility(View.GONE);
 
         LinearLayout searchBox = new LinearLayout(this);
         searchBox.setOrientation(LinearLayout.HORIZONTAL);
         searchBox.setGravity(Gravity.CENTER_VERTICAL);
-        searchBox.setBackground(Ui.rounded(this, Ui.color(this, R.color.fill), 10));
-        searchBox.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 8), 0);
+        searchBox.setBackground(Ui.rounded(this, Ui.color(this, R.color.fill), 24));
+        searchBox.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 8), 0);
 
         searchInput = new EditText(this);
         searchInput.setHint("搜索当前日志");
         searchInput.setSingleLine(true);
-        searchInput.setTextSize(14f);
+        searchInput.setTextSize(14.5f);
         searchInput.setTextColor(Ui.color(this, R.color.label));
         searchInput.setHintTextColor(Ui.color(this, R.color.tertiary));
         searchInput.setBackground(null);
@@ -234,7 +236,7 @@ public class LogsActivity extends Activity {
             }
         });
         searchBox.addView(searchInput, new LinearLayout.LayoutParams(0,
-                Ui.dp(this, 42), 1f));
+                Ui.dp(this, 44), 1f));
 
         searchCount = Ui.text(this, "", 12f, R.color.secondary, Ui.regular(this));
         searchCount.setGravity(Gravity.CENTER_VERTICAL);
@@ -243,7 +245,7 @@ public class LogsActivity extends Activity {
 
         clearSearch = Ui.text(this, "清除", 12.5f, R.color.blue, Ui.semibold(this));
         clearSearch.setGravity(Gravity.CENTER_VERTICAL);
-        clearSearch.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 8));
+        clearSearch.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
         clearSearch.setClickable(true);
         clearSearch.setFocusable(true);
         clearSearch.setForeground(Ui.ripple(this, Ui.color(this, R.color.pressed)));
@@ -255,29 +257,30 @@ public class LogsActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         searchLp.leftMargin = Ui.dp(this, 16);
         searchLp.rightMargin = Ui.dp(this, 16);
-        searchLp.topMargin = Ui.dp(this, 4);
+        searchLp.topMargin = Ui.dp(this, 8);
         outer.addView(searchBox, searchLp);
 
         LinearLayout card = Ui.card(this);
+        card.setClipToOutline(true);
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         cardLp.leftMargin = Ui.dp(this, 16);
         cardLp.rightMargin = Ui.dp(this, 16);
-        cardLp.topMargin = Ui.dp(this, 6);
-        cardLp.bottomMargin = Ui.dp(this, 20);
+        cardLp.topMargin = Ui.dp(this, 10);
+        cardLp.bottomMargin = Ui.dp(this, 16);
         outer.addView(card, cardLp);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10));
+        header.setPadding(Ui.dp(this, 18), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
         fileLabel = Ui.text(this, "", 12.5f, R.color.secondary, Ui.regular(this));
         fileLabel.setSingleLine(true);
         fileLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         header.addView(fileLabel, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         copyButton = Ui.text(this, "复制", 14f, R.color.blue, Ui.semibold(this));
-        copyButton.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+        copyButton.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
         copyButton.setClickable(true);
         copyButton.setFocusable(true);
         copyButton.setForeground(Ui.ripple(this, Ui.color(this, R.color.pressed)));
@@ -296,12 +299,12 @@ public class LogsActivity extends Activity {
         logScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         logScroll.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        logView = Ui.text(this, "", 11.5f, R.color.label, Typeface.MONOSPACE);
+        logView = Ui.text(this, "", 12f, R.color.label, Typeface.MONOSPACE);
         logView.setTextIsSelectable(true);
         logView.setLinksClickable(true);
         logView.setMovementMethod(LinkMovementMethod.getInstance());
         logView.setLineSpacing(Ui.dp(this, 2f), 1f);
-        logView.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 16));
+        logView.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 16));
         logScroll.addView(logView, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         card.addView(logScroll);
@@ -324,10 +327,10 @@ public class LogsActivity extends Activity {
         activeTab = index;
         for (int i = 0; i < tabViews.length; i++) {
             boolean active = i == activeTab;
-            tabViews[i].setTextColor(Ui.color(this, active ? R.color.on_primary : R.color.secondary));
+            tabViews[i].setTextColor(Ui.color(this, active ? R.color.on_secondary_container : R.color.secondary));
             tabViews[i].setBackground(active
-                    ? Ui.rounded(this, Ui.color(this, R.color.blue), 9)
-                    : Ui.rounded(this, Ui.color(this, R.color.fill), 9));
+                    ? Ui.rounded(this, Ui.color(this, R.color.secondary_container), 18)
+                    : Ui.rounded(this, Ui.color(this, R.color.fill), 18));
         }
         if (quickAddBar != null) quickAddBar.setVisibility(View.VISIBLE);
         if (aiQuickBar != null) aiQuickBar.setVisibility(View.VISIBLE);

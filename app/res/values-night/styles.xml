@@ -1,13 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- HyperOS / Miuix inspired dark shell. Runtime palette is applied in code (Ui/ThemeManager). -->
     <style name="Theme.NoAd" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
+        <item name="android:colorBackground">@color/bg</item>
         <item name="android:colorAccent">@color/blue</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorControlActivated">@color/blue</item>
+        <item name="android:colorControlHighlight">@color/pressed</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:fontFamily">sans-serif</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Activity</item>
     </style>
 </resources>

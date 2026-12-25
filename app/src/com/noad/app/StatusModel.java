@@ -47,6 +47,8 @@ final class StatusModel {
     static final class Stats {
         long dnsQueries;
         long dnsBlocked;
+        long totalDnsQueries;
+        long totalDnsBlocked;
     }
 
     static final class Hosts {
@@ -129,6 +131,11 @@ final class StatusModel {
             if (today != null) {
                 s.stats.dnsQueries = today.optLong("dns_queries", 0);
                 s.stats.dnsBlocked = today.optLong("dns_blocked", 0);
+            }
+            JSONObject total = st.optJSONObject("total");
+            if (total != null) {
+                s.stats.totalDnsQueries = total.optLong("dns_queries", 0);
+                s.stats.totalDnsBlocked = total.optLong("dns_blocked", 0);
             }
         }
 

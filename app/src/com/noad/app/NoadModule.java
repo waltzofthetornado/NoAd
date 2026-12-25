@@ -8,8 +8,10 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /** Thin client for the NoAd backend (`noad-ctl.sh`). */
@@ -111,6 +113,50 @@ final class NoadModule {
         runCtl("apply", null, 60, callback);
     }
 
+    /**
+     * Plain DNS servers only (IPv4 or IPv6, optional port). The backend remains
+     * authoritative; this narrow character check is defense in depth and the
+     * values are always single-quoted by runCtl.
+     */
+    private static List<String> checkedUpstreams(List<String> servers, JsonCallback callback) {
+        if (servers == null || servers.isEmpty()) {
+            callback.onJson(null, "至少填写一个 DNS 上游服务器");
+            return null;
+        }
+        List<String> out = new ArrayList<>();
+        for (String raw : servers) {
+            if (raw == null) continue;
+            String value = raw.trim();
+            if (value.isEmpty()) continue;
+            if (!value.matches("[0-9A-Fa-f:.\\[\\] ]+")) {
+                callback.onJson(null, "DNS 上游仅支持纯 IP 地址（IPv4 或 IPv6，可带端口）");
+                return null;
+            }
+            out.add(value);
+            if (out.size() > 8) {
+                callback.onJson(null, "DNS 上游最多填写 8 个");
+                return null;
+            }
+        }
+        if (out.isEmpty()) {
+            callback.onJson(null, "至少填写一个 DNS 上游服务器");
+            return null;
+        }
+        return out;
+    }
+
+    static void setUpstreams(List<String> servers, JsonCallback callback) {
+        List<String> checked = checkedUpstreams(servers, callback);
+        if (checked == null) return;
+        runCtl("set", new String[]{"dns_upstreams", String.join(" ", checked)}, 90, callback);
+    }
+
+    static void testUpstreams(List<String> servers, JsonCallback callback) {
+        List<String> checked = checkedUpstreams(servers, callback);
+        if (checked == null) return;
+        runCtl("dns-test", checked.toArray(new String[0]), 60, callback);
+    }
+
     static void updateHosts(JsonCallback callback) {
         runCtl("update-hosts", null, 360, callback);
     }
@@ -157,6 +203,30 @@ final class NoadModule {
 
     static void fetchLogsList(JsonCallback callback) {
         runCtl("logs-list", null, 40, callback);
+    }
+
+    static void backupExport(String cacheFilePath, JsonCallback callback) {
+        if (cacheFilePath == null || cacheFilePath.isEmpty()) {
+            callback.onJson(null, "无效的备份临时文件");
+            return;
+        }
+        runCtl("backup-export", new String[]{cacheFilePath}, 120, callback);
+    }
+
+    static void backupPreview(String cacheFilePath, JsonCallback callback) {
+        if (cacheFilePath == null || cacheFilePath.isEmpty()) {
+            callback.onJson(null, "无效的备份临时文件");
+            return;
+        }
+        runCtl("backup-preview", new String[]{cacheFilePath}, 90, callback);
+    }
+
+    static void backupImport(String cacheFilePath, JsonCallback callback) {
+        if (cacheFilePath == null || cacheFilePath.isEmpty()) {
+            callback.onJson(null, "无效的备份临时文件");
+            return;
+        }
+        runCtl("backup-import", new String[]{cacheFilePath}, 240, callback);
     }
 
     static void fetchLogBundle(JsonCallback callback) {

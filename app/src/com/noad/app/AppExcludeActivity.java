@@ -124,17 +124,22 @@ public class AppExcludeActivity extends Activity {
         topBar.addView(saveButton);
         outer.addView(topBar);
 
+        LinearLayout noteCard = new LinearLayout(this);
+        noteCard.setOrientation(LinearLayout.VERTICAL);
+        noteCard.setBackground(Ui.rounded(this, Ui.color(this, R.color.surface_container), 20));
+        noteCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
         TextView note = Ui.text(this,
-                "已开启排除的应用优先显示。所选应用不会经过 NoAd 的 DNS 透明过滤；系统级 Hosts 规则仍然生效。保存后立即应用。",
+                "已开启排除的应用优先显示。排除生效时，NoAd 会暂停全局 Hosts 拦截，仅对其他应用保留 DNS 过滤，所选应用绕过 Hosts 与 DNS；若系统无法安全绕过，将自动暂停透明过滤。保存后立即应用。",
                 13f, R.color.secondary, Ui.regular(this));
         note.setLineSpacing(Ui.dp(this, 2f), 1f);
+        noteCard.addView(note);
         LinearLayout.LayoutParams noteLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         noteLp.leftMargin = Ui.dp(this, 16);
         noteLp.rightMargin = Ui.dp(this, 16);
         noteLp.topMargin = Ui.dp(this, 12);
-        noteLp.bottomMargin = Ui.dp(this, 10);
-        outer.addView(note, noteLp);
+        noteLp.bottomMargin = Ui.dp(this, 12);
+        outer.addView(noteCard, noteLp);
 
         searchEdit = new EditText(this);
         searchEdit.setHint("搜索应用名称或包名");
@@ -181,6 +186,7 @@ public class AppExcludeActivity extends Activity {
         });
 
         LinearLayout listCard = Ui.card(this);
+        listCard.setClipToOutline(true);
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
         cardLp.leftMargin = Ui.dp(this, 16);
@@ -417,17 +423,17 @@ public class AppExcludeActivity extends Activity {
                 LinearLayout line = new LinearLayout(AppExcludeActivity.this);
                 line.setOrientation(LinearLayout.HORIZONTAL);
                 line.setGravity(Gravity.CENTER_VERTICAL);
-                line.setMinimumHeight(Ui.dp(AppExcludeActivity.this, 64));
-                line.setPadding(Ui.dp(AppExcludeActivity.this, 14),
-                        Ui.dp(AppExcludeActivity.this, 8),
+                line.setMinimumHeight(Ui.dp(AppExcludeActivity.this, 68));
+                line.setPadding(Ui.dp(AppExcludeActivity.this, 16),
+                        Ui.dp(AppExcludeActivity.this, 12),
                         Ui.dp(AppExcludeActivity.this, 14),
-                        Ui.dp(AppExcludeActivity.this, 8));
+                        Ui.dp(AppExcludeActivity.this, 12));
 
                 ImageView icon = new ImageView(AppExcludeActivity.this);
                 icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
                 LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
-                        Ui.dp(AppExcludeActivity.this, 40), Ui.dp(AppExcludeActivity.this, 40));
-                iconLp.rightMargin = Ui.dp(AppExcludeActivity.this, 12);
+                        Ui.dp(AppExcludeActivity.this, 42), Ui.dp(AppExcludeActivity.this, 42));
+                iconLp.rightMargin = Ui.dp(AppExcludeActivity.this, 14);
                 line.addView(icon, iconLp);
 
                 LinearLayout texts = new LinearLayout(AppExcludeActivity.this);
@@ -441,7 +447,7 @@ public class AppExcludeActivity extends Activity {
                 label.setEllipsize(TextUtils.TruncateAt.END);
                 texts.addView(label);
 
-                TextView packageName = Ui.text(AppExcludeActivity.this, "", 13f,
+                TextView packageName = Ui.text(AppExcludeActivity.this, "", 12.5f,
                         R.color.secondary, Ui.regular(AppExcludeActivity.this));
                 packageName.setMaxLines(1);
                 packageName.setEllipsize(TextUtils.TruncateAt.END);
@@ -454,7 +460,7 @@ public class AppExcludeActivity extends Activity {
                 MaterialSwitch toggle = new MaterialSwitch(AppExcludeActivity.this);
                 LinearLayout.LayoutParams toggleLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                toggleLp.leftMargin = Ui.dp(AppExcludeActivity.this, 8);
+                toggleLp.leftMargin = Ui.dp(AppExcludeActivity.this, 10);
                 line.addView(toggle, toggleLp);
 
                 root.addView(line, new LinearLayout.LayoutParams(
@@ -464,7 +470,7 @@ public class AppExcludeActivity extends Activity {
                 divider.setBackgroundColor(Ui.color(AppExcludeActivity.this, R.color.separator));
                 LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(AppExcludeActivity.this, 0.5f)));
-                dividerLp.leftMargin = Ui.dp(AppExcludeActivity.this, 64);
+                dividerLp.leftMargin = Ui.dp(AppExcludeActivity.this, 72);
                 root.addView(divider, dividerLp);
 
                 holder = new RowHolder();

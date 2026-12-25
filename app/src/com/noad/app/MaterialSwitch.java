@@ -15,7 +15,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.PathInterpolator;
 import android.widget.Switch;
 
-/** Material 3 style switch drawn by NoAd (no platform theme differences). */
+/** Miuix / HyperOS style capsule switch drawn by NoAd (no platform theme differences). */
 final class MaterialSwitch extends View {
     interface OnCheckedChangeListener {
         void onCheckedChanged(MaterialSwitch view, boolean isChecked);
@@ -30,21 +30,9 @@ final class MaterialSwitch extends View {
     private final RectF rect = new RectF();
     private final Path checkPath = new Path();
     private final ArgbEvaluator evaluator = new ArgbEvaluator();
-    private final int trackOn;
-    private final int trackOff;
-    private final int outline;
-    private final int thumbOn;
-    private final int thumbOff;
-    private final int checkColor;
 
     MaterialSwitch(Context context) {
         super(context);
-        trackOn = context.getColor(R.color.switch_track_on);
-        trackOff = context.getColor(R.color.switch_track_off);
-        outline = context.getColor(R.color.switch_outline);
-        thumbOn = context.getColor(R.color.switch_thumb_on);
-        thumbOff = context.getColor(R.color.switch_thumb_off);
-        checkColor = context.getColor(R.color.switch_check);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
         setClickable(true);
@@ -175,6 +163,14 @@ final class MaterialSwitch extends View {
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         Context c = getContext();
+        // Resolved per draw through the runtime palette: Monet / wallpaper / preset changes and
+        // light-dark mode switches never leave stale switch colours behind.
+        int trackOn = Ui.color(c, R.color.switch_track_on);
+        int trackOff = Ui.color(c, R.color.switch_track_off);
+        int outline = Ui.color(c, R.color.switch_outline);
+        int thumbOn = Ui.color(c, R.color.switch_thumb_on);
+        int thumbOff = Ui.color(c, R.color.switch_thumb_off);
+        int checkColor = Ui.color(c, R.color.switch_check);
         float w = getWidth();
         float h = getHeight();
         float radius = h / 2f;

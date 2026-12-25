@@ -104,9 +104,18 @@ bind_mount_retry() {
 apply_hosts() {
   DATA_HOSTS="$DATA/hosts"
   CLEAN_HOSTS="$DATA/hosts.clean"
+  HOSTS_NEUTRAL_FLAG="$DATA/state/hosts-neutral"
   [ -f "$CLEAN_HOSTS" ] || printf '127.0.0.1 localhost\n::1 localhost\n' > "$CLEAN_HOSTS"
 
-  if [ "$(cfg_get enabled)" = "1" ] && [ "$(cfg_get hosts_enabled)" = "1" ]; then
+  # The daemon writes this override while VPNCompat has paused NoAd for an
+  # active VPN/accelerator, or while app exclusion is configured. In both
+  # cases a global blocking hosts file would still affect bypassed traffic,
+  # so use the clean file regardless of hosts_enabled. The daemon removes the
+  # flag before asking for the normal blocking hosts again.
+  if [ -f "$HOSTS_NEUTRAL_FLAG" ]; then
+    SRC="$CLEAN_HOSTS"
+    log "hosts neutral override active"
+  elif [ "$(cfg_get enabled)" = "1" ] && [ "$(cfg_get hosts_enabled)" = "1" ]; then
     SRC="$DATA_HOSTS"
   else
     SRC="$CLEAN_HOSTS"

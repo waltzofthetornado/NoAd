@@ -1,69 +1,89 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Night palette (static fallback / preview for the HyperOS blue seed #3482FF).
+  Runtime colours come from ThemeManager so Monet / wallpaper / presets also work in dark mode.
+-->
 <resources>
-    <!-- Monochrome palette: black, white and neutral grays. -->
-    <color name="bg">#0D0D0D</color>
-    <color name="card">#191919</color>
-    <color name="fill">#262626</color>
-    <color name="fill_strong">#333333</color>
-    <color name="label">#F2F2F2</color>
-    <color name="secondary">#C7C7C7</color>
-    <color name="tertiary">#9A9A9A</color>
-    <color name="separator">#2E2E2E</color>
-    <color name="separator_opaque">#4F4F4F</color>
-    <color name="blue">#EAEAEA</color>
-    <color name="green">#D2D2D2</color>
-    <color name="orange">#BDBDBD</color>
-    <color name="purple">#DADADA</color>
-    <color name="teal">#C2C2C2</color>
-    <color name="indigo">#E6E6E6</color>
-    <color name="red">#F0F0F0</color>
-    <color name="pink">#B0B0B0</color>
-    <color name="yellow">#C8C8C8</color>
+    <!-- Neutral surfaces -->
+    <color name="bg">#111213</color>
+    <color name="card">#1E2022</color>
+    <color name="surface_container">#282B30</color>
+    <color name="fill">#33373E</color>
+    <color name="fill_strong">#424953</color>
+    <color name="separator">#393C41</color>
+    <color name="separator_opaque">#4D535B</color>
+
+    <!-- Text and strokes -->
+    <color name="label">#ECECEE</color>
+    <color name="secondary">#BBBFC7</color>
+    <color name="tertiary">#999EA6</color>
+    <color name="outline">#999EA6</color>
+    <color name="outline_variant">#4D535B</color>
+
+    <!-- Accent roles -->
+    <color name="blue">#A8C0E7</color>
+    <color name="on_primary">#233551</color>
+    <color name="primary_container">#33496B</color>
+    <color name="on_primary_container">#D9E0EB</color>
+    <color name="secondary_container">#3E4E69</color>
+    <color name="on_secondary_container">#D3DBE6</color>
+
+    <!-- Error roles -->
+    <color name="red">#F2B8B5</color>
+    <color name="error_container">#8C1D18</color>
+    <color name="on_error_container">#F9DEDC</color>
+    <color name="error_card">#8C1D18</color>
+
+    <!-- Fixed semantic accents (not derived from the seed) -->
+    <color name="green">#5BD6A7</color>
+    <color name="orange">#FFB35C</color>
+    <color name="purple">#B5A2FF</color>
+    <color name="teal">#5AD6CF</color>
+    <color name="indigo">#9BB2FF</color>
+    <color name="pink">#FF9AC4</color>
+    <color name="yellow">#F2C14E</color>
+
+    <!-- Fixed constants -->
     <color name="white">#FFFFFF</color>
     <color name="black">#000000</color>
-    <color name="on_primary">#121212</color>
-    <color name="primary_container">#E0E0E0</color>
-    <color name="on_primary_container">#121212</color>
-    <color name="secondary_container">#3A3A3A</color>
-    <color name="on_secondary_container">#ECECEC</color>
-    <color name="error_container">#3A3A3A</color>
-    <color name="on_error_container">#F2F2F2</color>
-    <color name="outline">#9A9A9A</color>
-    <color name="outline_variant">#4F4F4F</color>
-    <color name="surface_container">#1F1F1F</color>
-    <color name="hero_bg">#2E2E2E</color>
-    <color name="hero_on">#F5F5F5</color>
-    <color name="hero_sub">#D0D0D0</color>
-    <color name="hero_badge">#454545</color>
-    <color name="hero_icon">#FFFFFF</color>
-    <color name="hero_off_bg">#202020</color>
-    <color name="hero_off_on">#B0B0B0</color>
-    <color name="hero_off_sub">#949494</color>
-    <color name="hero_off_badge">#343434</color>
-    <color name="hero_off_icon">#9A9A9A</color>
-    <color name="hero_start">#2E2E2E</color>
-    <color name="hero_end">#3C3C3C</color>
-    <color name="hero_off_start">#202020</color>
-    <color name="hero_off_end">#1A1A1A</color>
-    <color name="switch_on">#D6D6D6</color>
-    <color name="switch_off">#3C3C3C</color>
-    <color name="switch_thumb">#FFFFFF</color>
-    <color name="switch_track_on">#D6D6D6</color>
-    <color name="switch_track_off">#3C3C3C</color>
-    <color name="switch_outline">#9A9A9A</color>
-    <color name="switch_thumb_on">#1F1F1F</color>
-    <color name="switch_thumb_off">#9A9A9A</color>
-    <color name="switch_check">#F5F5F5</color>
-    <color name="pressed">#33FFFFFF</color>
-    <color name="pressed_dialog">#4DFFFFFF</color>
-    <color name="dialog_bg">#1F1F1F</color>
-    <color name="dialog_separator">#444444</color>
-    <color name="scrim">#99000000</color>
-    <color name="hero_tile">#FF454545</color>
-    <color name="hero_subtitle">#D0D0D0</color>
     <color name="white_70">#B3FFFFFF</color>
     <color name="white_30">#4DFFFFFF</color>
     <color name="black_70">#B3000000</color>
     <color name="ic_launcher_background">#FFFFFF</color>
-    <color name="error_card">#3A3A3A</color>
+
+    <!-- Hero card -->
+    <color name="hero_bg">#33496B</color>
+    <color name="hero_on">#D9E0EB</color>
+    <color name="hero_sub">#C5CEDC</color>
+    <color name="hero_badge">#A8C0E7</color>
+    <color name="hero_icon">#233551</color>
+    <color name="hero_start">#33496B</color>
+    <color name="hero_end">#3C5375</color>
+    <color name="hero_tile">#A8C0E7</color>
+    <color name="hero_subtitle">#C5CEDC</color>
+    <color name="hero_off_bg">#282B30</color>
+    <color name="hero_off_on">#ECECEE</color>
+    <color name="hero_off_sub">#BBBFC7</color>
+    <color name="hero_off_badge">#424953</color>
+    <color name="hero_off_icon">#BBBFC7</color>
+    <color name="hero_off_start">#282B30</color>
+    <color name="hero_off_end">#33373E</color>
+
+    <!-- MaterialSwitch -->
+    <color name="switch_on">#A8C0E7</color>
+    <color name="switch_off">#313336</color>
+    <color name="switch_thumb">#233551</color>
+    <color name="switch_track_on">#A8C0E7</color>
+    <color name="switch_track_off">#313336</color>
+    <color name="switch_outline">#4D535B</color>
+    <color name="switch_thumb_on">#233551</color>
+    <color name="switch_thumb_off">#F5F6F8</color>
+    <color name="switch_check">#A8C0E7</color>
+
+    <!-- Interaction states, dialogs -->
+    <color name="pressed">#33A8C0E7</color>
+    <color name="pressed_dialog">#24ECECEE</color>
+    <color name="dialog_bg">#1E2022</color>
+    <color name="dialog_separator">#4D535B</color>
+    <color name="scrim">#99000000</color>
 </resources>

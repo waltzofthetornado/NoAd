@@ -10,8 +10,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
-import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -71,15 +69,19 @@ public class RulesActivity extends Activity {
         scroll.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        LinearLayout noteCard = new LinearLayout(this);
+        noteCard.setOrientation(LinearLayout.VERTICAL);
+        noteCard.setBackground(Ui.rounded(this, Ui.color(this, R.color.surface_container), 20));
+        noteCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
         TextView note = Ui.text(this,
                 "修改后会立即重建 Hosts 并热重载过滤服务。白名单优先于所有拦截；每个输入框每行一条规则，以 # 开头的内容会被忽略。",
                 13f, R.color.secondary, Ui.regular(this));
         note.setLineSpacing(Ui.dp(this, 2f), 1f);
+        noteCard.addView(note);
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         nlp.topMargin = Ui.dp(this, 8);
-        nlp.bottomMargin = Ui.dp(this, 2);
-        content.addView(note, nlp);
+        content.addView(noteCard, nlp);
 
         customHostsEdit = addEditor(content, "自定义 Hosts",
                 "每行一个域名、0.0.0.0 域名或 ||域名^，会与基础规则和远程规则合并去重。",
@@ -94,9 +96,16 @@ public class RulesActivity extends Activity {
 
     private EditText addEditor(LinearLayout parent, String title,
                                String description, String hint) {
+        LinearLayout card = Ui.card(this);
+        card.setPadding(Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = Ui.dp(this, 14);
+
         EditText edit = new EditText(this);
         edit.setTextSize(13.5f);
         edit.setTypeface(Typeface.MONOSPACE);
+        edit.setLineSpacing(Ui.dp(this, 2f), 1f);
         edit.setTextColor(Ui.color(this, R.color.label));
         edit.setHintTextColor(Ui.color(this, R.color.tertiary));
         edit.setHint(hint);
@@ -111,26 +120,21 @@ public class RulesActivity extends Activity {
         edit.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
         edit.setEnabled(false);
 
-        TextView heading = Ui.text(this, title, 15f, R.color.label, Ui.medium(this));
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.topMargin = Ui.dp(this, 22);
-        hlp.leftMargin = Ui.dp(this, 2);
-        parent.addView(heading, hlp);
+        TextView heading = Ui.text(this, title, 16f, R.color.label, Ui.semibold(this));
+        card.addView(heading);
 
         TextView desc = Ui.text(this, description, 13f, R.color.secondary, Ui.regular(this));
         desc.setLineSpacing(Ui.dp(this, 1.8f), 1f);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dlp.topMargin = Ui.dp(this, 5);
-        dlp.leftMargin = Ui.dp(this, 2);
-        dlp.rightMargin = Ui.dp(this, 2);
-        parent.addView(desc, dlp);
+        dlp.topMargin = Ui.dp(this, 6);
+        card.addView(desc, dlp);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 156));
-        lp.topMargin = Ui.dp(this, 10);
-        parent.addView(edit, lp);
+        lp.topMargin = Ui.dp(this, 12);
+        card.addView(edit, lp);
+        parent.addView(card, clp);
         return edit;
     }
 

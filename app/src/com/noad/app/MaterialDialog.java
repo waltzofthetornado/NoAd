@@ -17,7 +17,7 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** Material 3 style alert dialogs, bottom sheets and progress dialogs. */
+/** HyperOS / Miuix style alert dialogs, bottom action sheets and progress dialogs. */
 final class MaterialDialog {
     interface ChoiceListener {
         void onChoice(int index);
@@ -64,7 +64,7 @@ final class MaterialDialog {
     private static LinearLayout panel(Context c) {
         LinearLayout panel = new LinearLayout(c);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(Ui.rounded(c, Ui.color(c, R.color.dialog_bg), 28));
+        panel.setBackground(Ui.rounded(c, Ui.color(c, R.color.dialog_bg), 32));
         panel.setClipToOutline(true);
         return panel;
     }
@@ -72,9 +72,9 @@ final class MaterialDialog {
     private static LinearLayout header(Activity a, String title, String message) {
         LinearLayout h = new LinearLayout(a);
         h.setOrientation(LinearLayout.VERTICAL);
-        h.setPadding(Ui.dp(a, 24), Ui.dp(a, 24), Ui.dp(a, 24), Ui.dp(a, 8));
+        h.setPadding(Ui.dp(a, 28), Ui.dp(a, 28), Ui.dp(a, 28), Ui.dp(a, 10));
         if (title != null && !title.isEmpty()) {
-            TextView t = Ui.text(a, title, 22f, R.color.label, Ui.medium(a));
+            TextView t = Ui.text(a, title, 20f, R.color.label, Ui.semibold(a));
             t.setGravity(Gravity.START);
             t.setLineSpacing(0, 1f);
             h.addView(t);
@@ -85,7 +85,7 @@ final class MaterialDialog {
             m.setLineSpacing(Ui.dp(a, 2.5f), 1f);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (title != null && !title.isEmpty()) lp.topMargin = Ui.dp(a, 8);
+            if (title != null && !title.isEmpty()) lp.topMargin = Ui.dp(a, 10);
             m.setLayoutParams(lp);
             h.addView(m);
         }
@@ -94,11 +94,18 @@ final class MaterialDialog {
 
     private static TextView action(Activity a, String label, boolean destructive,
                                    View.OnClickListener onClick) {
-        TextView b = Ui.text(a, label, 14f, destructive ? R.color.red : R.color.blue, Ui.medium(a));
+        // Miuix uses capsule actions inside dialogs: tinted secondary_container for normal
+        // actions and a soft error container for destructive ones.
+        TextView b = Ui.text(a, label, 14.5f,
+                destructive ? R.color.on_error_container : R.color.on_secondary_container,
+                Ui.medium(a));
         b.setGravity(Gravity.CENTER);
-        b.setMinHeight(Ui.dp(a, 40));
-        b.setMinWidth(Ui.dp(a, 56));
-        b.setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 12), Ui.dp(a, 8));
+        b.setMinHeight(Ui.dp(a, 44));
+        b.setMinWidth(Ui.dp(a, 72));
+        b.setPadding(Ui.dp(a, 22), Ui.dp(a, 11), Ui.dp(a, 22), Ui.dp(a, 11));
+        b.setBackground(Ui.rounded(a,
+                Ui.color(a, destructive ? R.color.error_container : R.color.secondary_container), 22));
+        b.setClipToOutline(true);
         b.setClickable(true);
         b.setFocusable(true);
         b.setForeground(Ui.ripple(a, Ui.color(a, R.color.pressed_dialog)));
@@ -110,7 +117,7 @@ final class MaterialDialog {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(c, 12), Ui.dp(c, 4), Ui.dp(c, 12), Ui.dp(c, 10));
+        row.setPadding(Ui.dp(c, 16), Ui.dp(c, 4), Ui.dp(c, 16), Ui.dp(c, 14));
         return row;
     }
 
@@ -118,8 +125,8 @@ final class MaterialDialog {
         LinearLayout row = new LinearLayout(c);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(Ui.dp(c, 36));
-        row.setPadding(0, Ui.dp(c, 2), 0, Ui.dp(c, 2));
+        row.setMinimumHeight(Ui.dp(c, 38));
+        row.setPadding(0, Ui.dp(c, 3), 0, Ui.dp(c, 3));
 
         TextView labelView = Ui.text(c, label, 13f, R.color.secondary, Ui.regular(c));
         labelView.setLayoutParams(new LinearLayout.LayoutParams(0,
@@ -127,7 +134,7 @@ final class MaterialDialog {
         row.addView(labelView);
 
         String shown = value == null || value.trim().isEmpty() ? "未知" : value.trim();
-        TextView valueView = Ui.text(c, shown, 13f, R.color.label, Ui.regular(c));
+        TextView valueView = Ui.text(c, shown, 13.5f, R.color.label, Ui.medium(c));
         valueView.setGravity(Gravity.END);
         valueView.setLineSpacing(Ui.dp(c, 2f), 1f);
         valueView.setLayoutParams(new LinearLayout.LayoutParams(0,
@@ -214,12 +221,12 @@ final class MaterialDialog {
 
         LinearLayout info = new LinearLayout(a);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(Ui.dp(a, 16), Ui.dp(a, 12), Ui.dp(a, 16), Ui.dp(a, 12));
-        info.setBackground(Ui.rounded(a, Ui.color(a, R.color.surface_container), 16));
+        info.setPadding(Ui.dp(a, 18), Ui.dp(a, 14), Ui.dp(a, 18), Ui.dp(a, 14));
+        info.setBackground(Ui.rounded(a, Ui.color(a, R.color.surface_container), 20));
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ilp.leftMargin = Ui.dp(a, 24);
-        ilp.rightMargin = Ui.dp(a, 24);
+        ilp.leftMargin = Ui.dp(a, 28);
+        ilp.rightMargin = Ui.dp(a, 28);
         ilp.bottomMargin = Ui.dp(a, 8);
         info.setLayoutParams(ilp);
         info.addView(infoRow(a, "当前版本", currentVersion));
@@ -229,7 +236,7 @@ final class MaterialDialog {
 
         LinearLayout notesArea = new LinearLayout(a);
         notesArea.setOrientation(LinearLayout.VERTICAL);
-        notesArea.setPadding(Ui.dp(a, 24), Ui.dp(a, 10), Ui.dp(a, 24), Ui.dp(a, 8));
+        notesArea.setPadding(Ui.dp(a, 28), Ui.dp(a, 10), Ui.dp(a, 28), Ui.dp(a, 8));
         notesArea.addView(Ui.text(a, "更新说明", 13f, R.color.secondary, Ui.medium(a)));
 
         CappedScrollView scroll = new CappedScrollView(a, Ui.dp(a, 200));
@@ -237,14 +244,14 @@ final class MaterialDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.topMargin = Ui.dp(a, 8);
         scroll.setLayoutParams(slp);
-        scroll.setBackground(Ui.rounded(a, Ui.color(a, R.color.fill), 14));
+        scroll.setBackground(Ui.rounded(a, Ui.color(a, R.color.fill), 18));
         scroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
 
         String body = notes == null ? "" : notes.trim();
         if (body.isEmpty()) body = "暂无更新说明";
         TextView notesView = Ui.text(a, body, 13f, R.color.label, Ui.regular(a));
         notesView.setLineSpacing(Ui.dp(a, 2f), 1f);
-        notesView.setPadding(Ui.dp(a, 14), Ui.dp(a, 12), Ui.dp(a, 14), Ui.dp(a, 12));
+        notesView.setPadding(Ui.dp(a, 16), Ui.dp(a, 14), Ui.dp(a, 16), Ui.dp(a, 14));
         scroll.addView(notesView, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         notesArea.addView(scroll);
@@ -285,16 +292,16 @@ final class MaterialDialog {
 
         LinearLayout sheet = new LinearLayout(a);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(Ui.roundedTop(a, Ui.color(a, R.color.dialog_bg), 28));
+        sheet.setBackground(Ui.roundedTop(a, Ui.color(a, R.color.dialog_bg), 32));
         sheet.setClipToOutline(true);
-        sheet.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 8));
+        sheet.setPadding(0, Ui.dp(a, 10), 0, Ui.dp(a, 10));
 
         View handle = new View(a);
         handle.setBackground(Ui.rounded(a, Ui.color(a, R.color.fill_strong), 2));
         LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(
-                Ui.dp(a, 32), Math.max(1, Ui.dp(a, 4)));
+                Ui.dp(a, 36), Math.max(1, Ui.dp(a, 4)));
         handleLp.gravity = Gravity.CENTER_HORIZONTAL;
-        handleLp.bottomMargin = Ui.dp(a, 14);
+        handleLp.bottomMargin = Ui.dp(a, 16);
         sheet.addView(handle, handleLp);
 
         if ((title != null && !title.isEmpty()) || (message != null && !message.isEmpty())) {
@@ -302,7 +309,7 @@ final class MaterialDialog {
             h.setOrientation(LinearLayout.VERTICAL);
             h.setPadding(Ui.dp(a, 24), Ui.dp(a, 0), Ui.dp(a, 24), Ui.dp(a, 12));
             if (title != null && !title.isEmpty()) {
-                TextView t = Ui.text(a, title, 18f, R.color.label, Ui.medium(a));
+                TextView t = Ui.text(a, title, 19f, R.color.label, Ui.semibold(a));
                 h.addView(t);
             }
             if (message != null && !message.isEmpty()) {
@@ -324,8 +331,10 @@ final class MaterialDialog {
                 row.setClickable(true);
                 row.setFocusable(true);
                 row.setForeground(Ui.ripple(a, Ui.color(a, R.color.pressed_dialog)));
+                boolean selected = i == selectedIndex;
                 TextView label = Ui.text(a, options[i], 16f,
-                        i == selectedIndex ? R.color.blue : R.color.label, Ui.regular(a));
+                        selected ? R.color.blue : R.color.label,
+                        selected ? Ui.medium(a) : Ui.regular(a));
                 label.setGravity(Gravity.CENTER_VERTICAL);
                 label.setPadding(Ui.dp(a, 24), Ui.dp(a, 8), Ui.dp(a, 48), Ui.dp(a, 8));
                 row.addView(label, new FrameLayout.LayoutParams(
@@ -355,7 +364,7 @@ final class MaterialDialog {
 
         TextView cancel = Ui.text(a, "取消", 15f, R.color.blue, Ui.medium(a));
         cancel.setGravity(Gravity.CENTER);
-        cancel.setMinHeight(Ui.dp(a, 52));
+        cancel.setMinHeight(Ui.dp(a, 56));
         cancel.setClickable(true);
         cancel.setFocusable(true);
         cancel.setForeground(Ui.ripple(a, Ui.color(a, R.color.pressed_dialog)));
@@ -364,7 +373,7 @@ final class MaterialDialog {
             if (listener != null) listener.onChoice(-1);
         });
         sheet.addView(cancel, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 52)));
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, 56)));
 
         dialog.setContentView(sheet);
         transparentWindow(dialog, 0.35f);
@@ -379,7 +388,7 @@ final class MaterialDialog {
         dialog.setCancelable(false);
         dialog.setCanceledOnTouchOutside(false);
         LinearLayout panel = panel(a);
-        panel.setPadding(Ui.dp(a, 24), Ui.dp(a, 22), Ui.dp(a, 24), Ui.dp(a, 20));
+        panel.setPadding(Ui.dp(a, 28), Ui.dp(a, 26), Ui.dp(a, 28), Ui.dp(a, 24));
         panel.setGravity(Gravity.CENTER);
 
         ProgressBar bar = new ProgressBar(a, null, android.R.attr.progressBarStyle);

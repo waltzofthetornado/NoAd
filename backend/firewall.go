@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +18,59 @@ const (
 	noadFilterChain    = "NOAD_FILTER"
 	noadOwnerTestChain = "NOAD_OWNER_TEST"
 )
+
+// hostsNeutralFlagPath is a small persistent override understood by mounts.sh.
+// Its presence makes mounts.sh bind the clean hosts file regardless of
+// hosts_enabled. It is written before mounts.sh runs and removed only after
+// neither VPN compatibility nor app exclusion requests clean hosts.
+func hostsNeutralFlagPath(dataDir string) string {
+	return filepath.Join(dataDir, "state", "hosts-neutral")
+}
+
+func setHostsNeutral(dataDir string, neutral bool) error {
+	path := hostsNeutralFlagPath(dataDir)
+	if !neutral {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte("1\n"), 0600)
+}
+
+// desiredHostsNeutral decides whether the system hosts file must stop carrying
+// blocking entries while DNS policy takes over. It deliberately takes only the
+// booleans needed from Config/appExcludeState so this policy is platform-neutral
+// and unit-testable without Android/Linux dependencies.
+func desiredHostsNeutral(enabled, vpnCompat bool, vpn VPNInfo, exclusionConfigured bool) bool {
+	if !enabled {
+		return false
+	}
+	return (vpnCompat && vpn.Active) || exclusionConfigured
+}
+
+// appExcludePauseReason returns why app exclusion cannot safely run DNS
+// interception, or "" when UID-based bypass is available. When interception is
+// paused, mounts.sh still uses the neutral hosts file so excluded apps keep
+// working; normal apps simply have no DNS filtering until the condition clears.
+func appExcludePauseReason(packages []string, uids []int, configErr string, ownerOK bool) string {
+	if configErr != "" {
+		return "排除应用配置不可用: " + configErr
+	}
+	if len(packages) == 0 {
+		return ""
+	}
+	if len(uids) == 0 {
+		return "排除应用尚未解析到 UID，无法为它们绕过 DNS 透明过滤"
+	}
+	if !ownerOK {
+		return "当前内核不支持按 UID 匹配，无法排除应用"
+	}
+	return ""
+}
 
 type FirewallSpec struct {
 	VPNUIDs      []int
@@ -28,6 +84,8 @@ type firewallFamily struct {
 	name string
 	v6   bool
 	bin  string
+	// run overrides exec for unit tests. Production families leave it nil.
+	run func(args ...string) (string, error)
 }
 
 type Firewall struct {
@@ -74,9 +132,13 @@ func NewFirewall() *Firewall {
 func (f *Firewall) hasAny() bool { return (f.v4 != nil) || (f.v6 != nil) }
 
 func (f *Firewall) run(fam *firewallFamily, args ...string) (string, error) {
+	full := append([]string{"-w", "3"}, args...)
+	if fam.run != nil {
+		out, err := fam.run(full...)
+		return strings.TrimSpace(out), err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	full := append([]string{"-w", "3"}, args...)
 	out, err := exec.CommandContext(ctx, fam.bin, full...).CombinedOutput()
 	if err != nil {
 		return strings.TrimSpace(string(out)), err
@@ -84,14 +146,65 @@ func (f *Firewall) run(fam *firewallFamily, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func (f *Firewall) deleteChain(fam *firewallFamily, table, chain string) {
-	for i := 0; i < 8; i++ {
-		if _, err := f.run(fam, "-t", table, "-D", "OUTPUT", "-j", chain); err != nil {
-			break
+// isMissingIptablesRule reports the normal "already absent" errors produced by
+// both the legacy and nft iptables backends. Cleanup must ignore only these;
+// permission errors, a busy table and command failures have to reach callers.
+func isMissingIptablesRule(output string, err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(output + " " + err.Error())
+	return strings.Contains(s, "no chain/target/match") ||
+		strings.Contains(s, "bad rule") ||
+		strings.Contains(s, "does a matching rule exist") ||
+		strings.Contains(s, "did you mean table") ||
+		// Some kernels, notably older ip6tables, have no nat table at all.
+		// Such a table cannot contain a NoAd chain, so cleanup is complete.
+		strings.Contains(s, "table does not exist")
+}
+
+// deleteUnreferencedChain flushes and deletes a chain which is not jumped to
+// from a builtin chain. It is idempotent: an already absent chain is success.
+func (f *Firewall) deleteUnreferencedChain(fam *firewallFamily, table, chain string) error {
+	out, err := f.run(fam, "-t", table, "-F", chain)
+	if err != nil {
+		if isMissingIptablesRule(out, err) {
+			return nil
+		}
+		return fmt.Errorf("%s %s flush %s: %v (%s)", fam.name, table, chain, err, out)
+	}
+	out, err = f.run(fam, "-t", table, "-X", chain)
+	if err != nil && !isMissingIptablesRule(out, err) {
+		return fmt.Errorf("%s %s delete %s: %v (%s)", fam.name, table, chain, err, out)
+	}
+	return nil
+}
+
+// deleteChain first removes every OUTPUT jump, then flushes and deletes the
+// chain. Repeated -D is used instead of a blind flush so no builtin chain is
+// ever modified. All real errors are returned to Cleanup/Apply.
+func (f *Firewall) deleteChain(fam *firewallFamily, table, chain string) error {
+	const maxJumpDeletes = 64
+	deleted := 0
+	for ; deleted < maxJumpDeletes; deleted++ {
+		out, err := f.run(fam, "-t", table, "-D", "OUTPUT", "-j", chain)
+		if err != nil {
+			if isMissingIptablesRule(out, err) {
+				break
+			}
+			return fmt.Errorf("%s %s remove OUTPUT jump to %s: %v (%s)", fam.name, table, chain, err, out)
 		}
 	}
-	_, _ = f.run(fam, "-t", table, "-F", chain)
-	_, _ = f.run(fam, "-t", table, "-X", chain)
+	if deleted == maxJumpDeletes {
+		out, err := f.run(fam, "-t", table, "-D", "OUTPUT", "-j", chain)
+		if err == nil {
+			return fmt.Errorf("%s %s still has more than %d OUTPUT jumps to %s", fam.name, table, maxJumpDeletes, chain)
+		}
+		if !isMissingIptablesRule(out, err) {
+			return fmt.Errorf("%s %s verify OUTPUT jumps to %s: %v (%s)", fam.name, table, chain, err, out)
+		}
+	}
+	return f.deleteUnreferencedChain(fam, table, chain)
 }
 
 func validVPNInterfaceName(name string) bool {
@@ -127,22 +240,24 @@ func (f *Firewall) testOwnerMatch(fam *firewallFamily) bool {
 		return true
 	}
 	for _, table := range []string{"filter", "nat"} {
-		f.deleteOwnerTestChain(fam, table)
-		if _, err := f.run(fam, "-t", table, "-N", noadOwnerTestChain); err != nil {
+		if err := f.deleteOwnerTestChain(fam, table); err != nil {
 			return false
 		}
-		_, err := f.run(fam, "-t", table, "-A", noadOwnerTestChain, "-m", "owner", "--uid-owner", "0", "-j", "RETURN")
-		f.deleteOwnerTestChain(fam, table)
-		if err != nil {
+		if out, err := f.run(fam, "-t", table, "-N", noadOwnerTestChain); err != nil {
+			_ = out
+			return false
+		}
+		_, addErr := f.run(fam, "-t", table, "-A", noadOwnerTestChain, "-m", "owner", "--uid-owner", "0", "-j", "RETURN")
+		deleteErr := f.deleteOwnerTestChain(fam, table)
+		if addErr != nil || deleteErr != nil {
 			return false
 		}
 	}
 	return true
 }
 
-func (f *Firewall) deleteOwnerTestChain(fam *firewallFamily, table string) {
-	_, _ = f.run(fam, "-t", table, "-F", noadOwnerTestChain)
-	_, _ = f.run(fam, "-t", table, "-X", noadOwnerTestChain)
+func (f *Firewall) deleteOwnerTestChain(fam *firewallFamily, table string) error {
+	return f.deleteUnreferencedChain(fam, table, noadOwnerTestChain)
 }
 
 func firewallBypassRules(spec FirewallSpec) [][]string {
@@ -166,17 +281,30 @@ func (f *Firewall) Cleanup() error {
 		if fam == nil {
 			continue
 		}
-		f.deleteChain(fam, "nat", noadNATChain)
-		f.deleteChain(fam, "filter", noadFilterChain)
+		for _, target := range []struct {
+			table string
+			chain string
+		}{
+			{"nat", noadNATChain},
+			{"filter", noadFilterChain},
+			{"filter", noadOwnerTestChain},
+			{"nat", noadOwnerTestChain},
+		} {
+			if err := f.deleteChain(fam, target.table, target.chain); err != nil {
+				errs = append(errs, err.Error())
+			}
+		}
 	}
 	if len(errs) > 0 {
-		return fmt.Errorf("%s", strings.Join(errs, "; "))
+		return fmt.Errorf("firewall cleanup failed: %s", strings.Join(errs, "; "))
 	}
 	return nil
 }
 
 func (f *Firewall) applyChain(fam *firewallFamily, table, chain string, rules [][]string) error {
-	f.deleteChain(fam, table, chain)
+	if err := f.deleteChain(fam, table, chain); err != nil {
+		return err
+	}
 	if len(rules) == 0 {
 		return nil
 	}
@@ -186,12 +314,18 @@ func (f *Firewall) applyChain(fam *firewallFamily, table, chain string, rules []
 	for _, r := range rules {
 		args := append([]string{"-t", table, "-A", chain}, r...)
 		if out, err := f.run(fam, args...); err != nil {
-			f.deleteChain(fam, table, chain)
+			cleanupErr := f.deleteChain(fam, table, chain)
+			if cleanupErr != nil {
+				return fmt.Errorf("%s %s append %s: %v (%s); rollback: %v", fam.name, table, chain, err, out, cleanupErr)
+			}
 			return fmt.Errorf("%s %s append %s: %v (%s)", fam.name, table, chain, err, out)
 		}
 	}
 	if out, err := f.run(fam, "-t", table, "-I", "OUTPUT", "1", "-j", chain); err != nil {
-		f.deleteChain(fam, table, chain)
+		cleanupErr := f.deleteChain(fam, table, chain)
+		if cleanupErr != nil {
+			return fmt.Errorf("%s %s jump %s: %v (%s); rollback: %v", fam.name, table, chain, err, out, cleanupErr)
+		}
 		return fmt.Errorf("%s %s jump %s: %v (%s)", fam.name, table, chain, err, out)
 	}
 	return nil

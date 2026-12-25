@@ -127,47 +127,51 @@ public class AiAnalyzeActivity extends Activity {
         scrollView.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        LinearLayout introCard = new LinearLayout(this);
+        introCard.setOrientation(LinearLayout.VERTICAL);
+        introCard.setBackground(Ui.rounded(this, Ui.color(this, R.color.surface_container), 20));
+        introCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
         TextView intro = Ui.text(this,
                 "使用你自己配置的 AI 模型 API 分析域名是否可能属于广告、追踪或统计基础设施。"
                         + "解析结果仅供参考，不会自动修改规则。",
                 13f, R.color.secondary, Ui.regular(this));
         intro.setLineSpacing(Ui.dp(this, 2f), 1f);
+        introCard.addView(intro);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ilp.topMargin = Ui.dp(this, 14);
-        ilp.bottomMargin = Ui.dp(this, 2);
-        content.addView(intro, ilp);
+        content.addView(introCard, ilp);
 
-        addFieldHeader(content, "AI 模型 API",
+        LinearLayout modelCard = addSectionCard(content, "AI 模型 API",
                 "兼容 OpenAI Chat Completions 的接口（如 OpenAI、DeepSeek 等）。"
                         + "请填写完整的 /chat/completions 地址；仅支持 HTTPS。"
                         + "API Key 仅保存在本机应用私有存储中。");
 
-        addFieldHeader(content, "API 地址",
-                "例如：https://api.openai.com/v1/chat/completions 或 https://api.deepseek.com/chat/completions");
         endpointEdit = createEditor(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
                 "https://api.openai.com/v1/chat/completions", false);
-        addEditor(content, endpointEdit, 0);
+        addField(modelCard, "API 地址",
+                "例如：https://api.openai.com/v1/chat/completions 或 https://api.deepseek.com/chat/completions",
+                endpointEdit);
 
-        addFieldHeader(content, "模型名称", "填写该 API 支持的模型名称，例如 gpt-4o-mini、deepseek-chat。");
         modelEdit = createEditor(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
                 "例如：gpt-4o-mini 或 deepseek-chat", false);
-        addEditor(content, modelEdit, 0);
+        addField(modelCard, "模型名称",
+                "填写该 API 支持的模型名称，例如 gpt-4o-mini、deepseek-chat。", modelEdit);
 
-        addFieldHeader(content, "API Key", "按服务要求填写；使用 Bearer 方式发送。不需要认证的接口可以留空。");
         apiKeyEdit = createEditor(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
                 "例如：sk-...", true);
-        addEditor(content, apiKeyEdit, 0);
+        addField(modelCard, "API Key",
+                "按服务要求填写；使用 Bearer 方式发送。不需要认证的接口可以留空。", apiKeyEdit);
 
         TextView saveButton = Ui.filledButton(this, "保存 API 设置", v -> saveSettings());
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.topMargin = Ui.dp(this, 16);
-        content.addView(saveButton, slp);
+        modelCard.addView(saveButton, slp);
 
-        addFieldHeader(content, "解析域名",
+        LinearLayout domainCard = addSectionCard(content, "解析域名",
                 "输入域名或完整 HTTPS URL；例如 example.com 或 https://example.com/ads.js。"
                         + "点击解析后，域名与提示内容会发送到上面的 AI API。");
         domainEdit = createEditor(InputType.TYPE_CLASS_TEXT
@@ -181,13 +185,13 @@ public class AiAnalyzeActivity extends Activity {
             }
             return false;
         });
-        addEditor(content, domainEdit, 0);
+        addField(domainCard, "域名或 HTTPS URL", null, domainEdit);
 
         analyzeButton = Ui.filledButton(this, "开始 AI 解析", v -> analyze());
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         alp.topMargin = Ui.dp(this, 16);
-        content.addView(analyzeButton, alp);
+        domainCard.addView(analyzeButton, alp);
 
         buildResultCard(content);
 
@@ -205,27 +209,51 @@ public class AiAnalyzeActivity extends Activity {
         setContentView(outer);
     }
 
-    private void addFieldHeader(LinearLayout parent, String title, String description) {
-        TextView heading = Ui.text(this, title, 15f, R.color.label, Ui.medium(this));
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+    /** A rounded settings group with a 16sp title and helper text. */
+    private LinearLayout addSectionCard(LinearLayout parent, String title, String description) {
+        LinearLayout card = Ui.card(this);
+        card.setPadding(Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hlp.topMargin = Ui.dp(this, 22);
-        hlp.leftMargin = Ui.dp(this, 2);
-        parent.addView(heading, hlp);
+        clp.topMargin = Ui.dp(this, 14);
+        card.setLayoutParams(clp);
 
+        TextView heading = Ui.text(this, title, 16f, R.color.label, Ui.semibold(this));
+        card.addView(heading);
         TextView desc = Ui.text(this, description, 13f, R.color.secondary, Ui.regular(this));
-        desc.setLineSpacing(Ui.dp(this, 1.5f), 1f);
+        desc.setLineSpacing(Ui.dp(this, 2f), 1f);
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dlp.topMargin = Ui.dp(this, 5);
-        dlp.leftMargin = Ui.dp(this, 2);
-        dlp.rightMargin = Ui.dp(this, 2);
-        parent.addView(desc, dlp);
+        dlp.topMargin = Ui.dp(this, 6);
+        card.addView(desc, dlp);
+        parent.addView(card);
+        return card;
+    }
+
+    /** Appends one labelled input inside an existing settings card. */
+    private void addField(LinearLayout card, String label, String description, EditText edit) {
+        TextView heading = Ui.text(this, label, 13.5f, R.color.secondary, Ui.medium(this));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.topMargin = Ui.dp(this, 18);
+        card.addView(heading, hlp);
+        if (description != null && !description.isEmpty()) {
+            TextView hint = Ui.text(this, description, 12.5f, R.color.tertiary, Ui.regular(this));
+            hint.setLineSpacing(Ui.dp(this, 1.5f), 1f);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dlp.topMargin = Ui.dp(this, 3);
+            card.addView(hint, dlp);
+        }
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        elp.topMargin = Ui.dp(this, 8);
+        card.addView(edit, elp);
     }
 
     private EditText createEditor(int inputType, String hint, boolean password) {
         EditText edit = new EditText(this);
-        edit.setTextSize(14.5f);
+        edit.setTextSize(15f);
         edit.setTextColor(Ui.color(this, R.color.label));
         edit.setHintTextColor(Ui.color(this, R.color.tertiary));
         edit.setHint(hint);
@@ -233,18 +261,11 @@ public class AiAnalyzeActivity extends Activity {
         edit.setInputType(inputType);
         edit.setSingleLine(true);
         edit.setMaxLines(1);
-        edit.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        edit.setPadding(Ui.dp(this, 16), Ui.dp(this, 13), Ui.dp(this, 16), Ui.dp(this, 13));
         if (password) {
             edit.setImeOptions(EditorInfo.IME_ACTION_DONE);
         }
         return edit;
-    }
-
-    private void addEditor(LinearLayout content, EditText edit, int topMarginDp) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = Ui.dp(this, 10 + topMarginDp);
-        content.addView(edit, lp);
     }
 
     private void buildResultCard(LinearLayout content) {
@@ -252,12 +273,12 @@ public class AiAnalyzeActivity extends Activity {
         resultCard.setVisibility(View.GONE);
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardLp.topMargin = Ui.dp(this, 22);
+        cardLp.topMargin = Ui.dp(this, 14);
         resultCard.setLayoutParams(cardLp);
 
         LinearLayout inner = new LinearLayout(this);
         inner.setOrientation(LinearLayout.VERTICAL);
-        inner.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
+        inner.setPadding(Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18));
 
         TextView title = Ui.text(this, "AI 解析结果", 16f, R.color.label, Ui.semibold(this));
         inner.addView(title);
@@ -290,16 +311,18 @@ public class AiAnalyzeActivity extends Activity {
         resultRaw = Ui.text(this, "", 12.5f, R.color.secondary, Ui.regular(this));
         resultRaw.setLineSpacing(Ui.dp(this, 2f), 1f);
         resultRaw.setTextIsSelectable(true);
+        resultRaw.setBackground(Ui.rounded(this, Ui.color(this, R.color.fill), 16));
+        resultRaw.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rlp.topMargin = Ui.dp(this, 10);
+        rlp.topMargin = Ui.dp(this, 12);
         inner.addView(resultRaw, rlp);
 
         resultActions = new LinearLayout(this);
         resultActions.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams alay = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        alay.topMargin = Ui.dp(this, 14);
+        alay.topMargin = Ui.dp(this, 16);
         inner.addView(resultActions, alay);
 
         blockButton = Ui.filledButton(this, "加入拦截规则", v -> addRule(false));

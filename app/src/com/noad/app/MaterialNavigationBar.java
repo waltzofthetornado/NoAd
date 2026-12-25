@@ -10,7 +10,11 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Material 3 style bottom navigation for the app's top-level destinations. */
+/**
+ * HyperOS / Miuix style bottom navigation: a floating pill-shaped capsule with a tonal pill
+ * behind the selected destination. The public surface (constructor, setSelectedIndex,
+ * OnTabSelectedListener) is unchanged from the previous Material 3 implementation.
+ */
 final class MaterialNavigationBar extends LinearLayout {
     interface OnTabSelectedListener {
         void onTabSelected(int index);
@@ -20,8 +24,6 @@ final class MaterialNavigationBar extends LinearLayout {
     private final TextView[] labels;
     private final View[] indicators;
     private final LinearLayout[] items;
-    private final int selectedColor;
-    private final int unselectedColor;
     private final OnTabSelectedListener listener;
     private int selectedIndex;
 
@@ -37,22 +39,25 @@ final class MaterialNavigationBar extends LinearLayout {
         this.labels = new TextView[titles.length];
         this.indicators = new View[titles.length];
         this.items = new LinearLayout[titles.length];
-        this.selectedColor = Ui.color(context, R.color.on_secondary_container);
-        this.unselectedColor = Ui.color(context, R.color.tertiary);
 
         setOrientation(VERTICAL);
         setBackgroundColor(Ui.color(context, R.color.bg));
+        // The capsule has side + bottom breathing room; its soft elevation shadow may extend
+        // into that padding, so children are not clipped to the outer bounds.
+        setClipChildren(false);
+        setClipToPadding(false);
+        int side = Ui.dp(context, 16);
+        setPadding(side, Ui.dp(context, 4), side, Ui.dp(context, 10));
 
-        View divider = new View(context);
-        divider.setBackgroundColor(Ui.color(context, R.color.separator));
-        addView(divider, new LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(context, 0.5f))));
-
+        // Floating capsule surface: card colour + hairline outline + gentle elevation.
         LinearLayout bar = new LinearLayout(context);
         bar.setOrientation(HORIZONTAL);
         bar.setGravity(Gravity.CENTER);
-        bar.setPadding(Ui.dp(context, 8), Ui.dp(context, 4),
-                Ui.dp(context, 8), Ui.dp(context, 4));
+        bar.setBackground(Ui.outlined(context, R.color.card, R.color.outline_variant, 1f, 32f));
+        bar.setClipToOutline(true);
+        bar.setElevation(Ui.dp(context, 4));
+        bar.setPadding(Ui.dp(context, 6), Ui.dp(context, 5),
+                Ui.dp(context, 6), Ui.dp(context, 5));
         addView(bar, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -62,22 +67,23 @@ final class MaterialNavigationBar extends LinearLayout {
             item.setOrientation(VERTICAL);
             item.setGravity(Gravity.CENTER);
             item.setLayoutParams(new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            item.setMinimumHeight(Ui.dp(context, 64));
-            item.setPadding(Ui.dp(context, 4), Ui.dp(context, 4),
-                    Ui.dp(context, 4), Ui.dp(context, 6));
+            item.setMinimumHeight(Ui.dp(context, 55));
+            item.setPadding(Ui.dp(context, 2), Ui.dp(context, 4),
+                    Ui.dp(context, 2), Ui.dp(context, 6));
             item.setClickable(true);
             item.setFocusable(true);
             item.setContentDescription(titles[i]);
             item.setForeground(Ui.ripple(context, Ui.color(context, R.color.pressed)));
 
             FrameLayout indicator = new FrameLayout(context);
-            indicator.setLayoutParams(new LayoutParams(Ui.dp(context, 64), Ui.dp(context, 32)));
-            ImageView icon = Ui.iconView(context, iconRes[i], unselectedColor, 24);
+            indicator.setLayoutParams(new LayoutParams(Ui.dp(context, 58), Ui.dp(context, 30)));
+            ImageView icon = Ui.iconView(context, iconRes[i],
+                    Ui.color(context, R.color.secondary), 22);
             icon.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             indicator.addView(icon, new FrameLayout.LayoutParams(
-                    Ui.dp(context, 24), Ui.dp(context, 24), Gravity.CENTER));
+                    Ui.dp(context, 22), Ui.dp(context, 22), Gravity.CENTER));
 
-            TextView label = Ui.text(context, titles[i], 12f, R.color.tertiary, Ui.regular(context));
+            TextView label = Ui.text(context, titles[i], 11.5f, R.color.tertiary, Ui.regular(context));
             label.setGravity(Gravity.CENTER);
             label.setSingleLine(true);
             label.setMaxLines(1);
@@ -115,14 +121,19 @@ final class MaterialNavigationBar extends LinearLayout {
 
     private void updateSelection() {
         Context c = getContext();
+        // Per-update lookup keeps the bar correct for any palette even if the parent activity
+        // is reused without recreation.
+        int selectedColor = Ui.color(c, R.color.blue);
+        int unselectedIcon = Ui.color(c, R.color.secondary);
+        int unselectedLabel = Ui.color(c, R.color.tertiary);
         for (int i = 0; i < items.length; i++) {
             boolean selected = i == selectedIndex;
             items[i].setSelected(selected);
-            icons[i].setImageTintList(ColorStateList.valueOf(selected ? selectedColor : unselectedColor));
-            labels[i].setTextColor(selected ? selectedColor : unselectedColor);
+            icons[i].setImageTintList(ColorStateList.valueOf(selected ? selectedColor : unselectedIcon));
+            labels[i].setTextColor(selected ? selectedColor : unselectedLabel);
             labels[i].setTypeface(selected ? Ui.medium(c) : Ui.regular(c));
             indicators[i].setBackground(selected
-                    ? Ui.rounded(c, Ui.color(c, R.color.secondary_container), 16f)
+                    ? Ui.rounded(c, Ui.color(c, R.color.secondary_container), 15f)
                     : null);
         }
     }
