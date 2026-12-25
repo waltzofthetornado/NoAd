@@ -155,6 +155,9 @@ func isMissingIptablesRule(output string, err error) bool {
 	}
 	s := strings.ToLower(output + " " + err.Error())
 	return strings.Contains(s, "no chain/target/match") ||
+		// iptables-legacy reports an absent OUTPUT jump target this way.
+		strings.Contains(s, "couldn't find target") ||
+		strings.Contains(s, "could not find target") ||
 		strings.Contains(s, "bad rule") ||
 		strings.Contains(s, "does a matching rule exist") ||
 		strings.Contains(s, "did you mean table") ||

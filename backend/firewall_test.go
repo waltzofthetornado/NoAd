@@ -225,6 +225,9 @@ func TestMissingIptablesRuleClassification(t *testing.T) {
 		want   bool
 	}{
 		{"iptables: No chain/target/match by that name.", true},
+		{"iptables v1.8.11 (legacy): Couldn't find target `NOAD_OUT'", true},
+		{"ip6tables v1.8.11 (legacy): Couldn't find target `NOAD_OWNER_TEST'", true},
+		{"iptables v1.8.11 (legacy): Could not find target `NOAD_FILTER'", true},
 		{"iptables: Bad rule (does a matching rule exist in that chain?).", true},
 		{"ip6tables v1.8.7: can't initialize ip6tables table `nat': Table does not exist (do you need to insmod?)", true},
 		{"Error: No such file or directory; did you mean table 'nat' in family ip6?", true},
@@ -239,6 +242,32 @@ func TestMissingIptablesRuleClassification(t *testing.T) {
 	}
 	if isMissingIptablesRule("iptables: No chain/target/match by that name.", nil) {
 		t.Error("successful command must not be classified as a missing rule")
+	}
+}
+
+func TestFirewallCleanupIgnoresLegacyMissingTargets(t *testing.T) {
+	v4 := newFakeFirewall()
+	v6 := newFakeFirewall()
+	for _, ff := range []*fakeFirewall{v4, v6} {
+		for _, target := range []struct {
+			table string
+			chain string
+		}{
+			{"nat", noadNATChain},
+			{"filter", noadFilterChain},
+			{"filter", noadOwnerTestChain},
+			{"nat", noadOwnerTestChain},
+		} {
+			key := "-w 3 -t " + target.table + " -D OUTPUT -j " + target.chain
+			ff.fail[key] = "iptables v1.8.11 (legacy): Couldn't find target `" + target.chain + "'"
+		}
+	}
+	fw := &Firewall{
+		v4: &firewallFamily{name: "ipv4", run: v4.run},
+		v6: &firewallFamily{name: "ipv6", v6: true, run: v6.run},
+	}
+	if err := fw.Cleanup(); err != nil {
+		t.Fatalf("Cleanup() with legacy missing targets error = %v", err)
 	}
 }
 

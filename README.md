@@ -8,7 +8,7 @@
 
 **NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤**，可按应用排除，并每 24 小时清理一次应用缓存里的广告 SDK 数据。DNS 过滤由 AdBlock Pro（`abp-dns`）核心提供，并支持在 App 中配置上游 DNS。刷入时和开机后，模块会自动安装/更新名为 **NoAd** 的 HyperOS Miuix 风格设置应用（支持莫奈/壁纸动态取色与预设配色），无需手动安装；重启后它也会作为系统应用出现。
 
-> 版本 1.3.0 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.3.1 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -38,7 +38,7 @@
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.3.0.zip`（本仓库 Releases，或自行执行构建脚本生成）。
+1. 下载发布包 `NoAd-v1.3.1.zip`（本仓库 Releases，或自行执行构建脚本生成）。
 2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
 3. 安装完成后 **重启设备**。刷入脚本会尝试通过 `pm install -r` 立即安装/更新内置 NoAd 设置应用；若刷入环境无法使用 `pm`，开机的 `service.sh` 会自动重试，日志在 `/data/adb/noad/log/apk-install.log`。
 4. 桌面会出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
@@ -323,7 +323,7 @@ cd backend && go test ./...
 cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .
 
 # 生成 App 更新清单（发布时上传为 update.json）
-tools/make_update_manifest.py --tag v1.3.0 --notes release-notes-v1.3.0.md --dist dist
+tools/make_update_manifest.py --tag v1.3.1 --notes release-notes-v1.3.1.md --dist dist
 
 # 离线重算内置 hosts 基础表（使用 assets/ 中的快照）
 tools/rebuild_base_hosts.sh
@@ -334,7 +334,7 @@ tools/rebuild_base_hosts.sh
 - App 的版本检查优先读取发布资产 `update.json`，不会请求 `api.github.com`；发布新版本时需使用 `tools/make_update_manifest.py` 生成该文件并上传到对应 GitHub Release，同时上传 `SHA256SUMS-<tag>.txt` 供旧版本回退校验。
 - 构建脚本面向 Linux/macOS 主机。如果 Android build-tools 只有 x86_64 二进制而主机是 ARM64，可用 `qemu-x86_64-static` 包装 `aapt2` 和 `zipalign`，并通过环境变量传给 `build_apk.sh`；普通 x86_64 主机可直接使用 SDK 的 build-tools。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建；HyperOS Miuix 风格由项目内自绘组件实现（浮动胶囊底栏、Material 开关、对话框、底部操作表、卡片与行动区），不引入 Material Components 库。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `130` / `1.3.0`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.3.0`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `131` / `1.3.1`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.3.1`。
 
 ### 目录结构
 
@@ -371,7 +371,7 @@ tools/rebuild_base_hosts.sh
 
 - 后端自动化测试（`go test ./...`）覆盖：域名解析/规则严格校验/白名单优先级、hosts 离线构建、hosts 被 bind mount 占用时的原地更新回退、hosts 失败日志、日志尾部读取/路径校验与日志汇总、规则集订阅迁移/校验/保存、规则集分类（拦截/放行）、规则集独立缓存及删除/停用后的即时重建、缓存清理安全边界、VPN 接口/所属包与 UID 识别、VPN 完整暂停与排除应用策略、排除应用包名校验、UID 解析后备、防火墙清理链/删除规则失败上报、广告缓存识别与真实临时目录清理、AdBlock Pro 核心规则加载/后缀与放行优先级、核心 DNS 服务端拦截（IP 模式）与上游转发、DNS 上游地址规范化/配置保存/多上游探测、备份导出/严格校验/恢复回滚、规则命中日志。
 - 真实规则源下载测试（`NOAD_NET_TEST=1`）覆盖了 AdAway 拉取与合并；生产默认源中的 1Hosts jsDelivr/GitHub 镜像逻辑与其一致。
-- v1.3.0 已通过后端三架构交叉编译、自动化测试、AdBlock Pro 核心 DNS 冒烟测试，以及 App 的 `aapt2`/`javac`/`d8` 构建；签名 APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。模块打包阶段会归一化文本换行并校验，防止 Windows 工作区产生的 CRLF 脚本进入发布包；发布包内所有 `.sh` 脚本已用 `sh -n` 检查。签名密钥不随仓库分发。
+- v1.3.1 已通过后端三架构交叉编译、自动化测试、AdBlock Pro 核心 DNS 冒烟测试，以及 App 的 `aapt2`/`javac`/`d8` 构建；签名 APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 检查。模块打包阶段会归一化文本换行并校验，防止 Windows 工作区产生的 CRLF 脚本进入发布包；发布包内所有 `.sh` 脚本已用 `sh -n` 检查。签名密钥不随仓库分发。
 - 模块 ZIP 已通过完整性检查。
 - **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 自动安装 APK → 重启 → 桌面 App 启动”的端到端验证，也未在真机上验证 App 内更新包下载与保存、运行日志三页汇总与快捷添加规则、日志域名高亮/点击填入、订阅页网络流程、拦截/放行分类导入与放行规则网络流程、VPN / 加速器完整暂停与恢复、排除应用暂停 Hosts 行为、卸载后的 DNS 端口与防火墙链清理、HyperOS Miuix 外观、莫奈/壁纸取色、通知栏常驻统计与权限/开机恢复、DNS 上游测试与热重载、备份/恢复的文件选择器与回滚流程，以及 hosts 挂载失败后的卸载重试逻辑；域名 AI 解析未使用真实 API Key 做在线调用验证。zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
 
@@ -400,6 +400,7 @@ tools/rebuild_base_hosts.sh
 
 ## 更新日志
 
+- **v1.3.1**（2026-12-25）：修复在部分 iptables-legacy 设备上，防火墙清理把本来就不存在的 NoAd 跳转目标误判为错误、导致首页显示“部分防护异常”的问题。清理现在会识别 `Couldn't find target` 等缺失规则提示，继续正常应用防护，并补充旧版 iptables 错误文案的回归测试。
 - **v1.3.0**（2026-12-25）：VPN / 加速器兼容改为检测到 VPN 运行时完整暂停 NoAd（Hosts 干净、DNS 与重定向关闭），退出后自动恢复；排除应用生效时暂停全局 Hosts，并在 UID 无法解析或缺少 owner match 时暂停透明过滤；卸载流程增加卸载标记、服务循环终止、守护进程等待/强杀、防火墙链与 5353 监听验证，清理失败时保留数据。App 重构为 HyperOS Miuix 风格，新增莫奈/壁纸/预设动态取色（ThemeManager，Android 12+ 莫奈、8.1+ 壁纸取色、8.0 采样回退）及“更多 → 外观”选择；新增通知栏常驻统计（通知权限、前台服务、低优先级通知、屏幕亮时约 15 秒刷新、开关关闭即移除与开机恢复）；新增 DNS 上游设置页（最多 8 个普通 IPv4/IPv6 地址，测试/恢复推荐值，保存后热重载）；新增备份与恢复（系统文件选择器、未加密 JSON、摘要确认、Hosts 重建失败回滚，不包含 AI 配置/API Key/日志/统计/缓存）。
 - **v1.2.1**（2026-12-20）：日志页中识别到的域名现会高亮并可点击；点击后自动填入顶部共用的域名输入框，可直接用于“AI 解析域名”或快捷添加放行/拦截规则。顶部域名输入框、AI 解析入口与放行/拦截按钮在“规则”“清理”“应用”三个日志标签页均会显示。
 - **v1.2.0**（2026-12-19）：订阅页不再显示推荐规则集，改为在导入规则集页面底部的折叠菜单中查看并填充；新增“推荐使用”表单填充流程和最多 64 个规则集检查。底栏新增独立“日志”入口（`防护 / 规则 / 日志 / 更多`），日志页保留自身底栏并可切回其他主页面；移除“更多”页的重复日志入口。新增“域名 AI 解析”：支持输入并保存 OpenAI Chat Completions 兼容的 AI API 地址、模型名称与 API Key，解析域名风险并可将结果加入拦截/放行规则；API Key 仅保存在 App 私有存储，AI 状态不写入模块配置。规则页和日志页均提供 AI 解析入口。
