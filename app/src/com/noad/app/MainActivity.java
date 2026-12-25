@@ -672,16 +672,9 @@ public class MainActivity extends Activity {
             return "检测到 VPN / 加速器 · 已暂停透明过滤";
         }
         if (status.runtime.vpnActive) {
-            String who = status.runtime.vpnPackage;
-            if (who == null || who.isEmpty()) {
-                who = status.runtime.vpnInterfaces;
-            }
-            if (who != null && !who.isEmpty()) {
-                return "已避让 " + shorten(who, 44) + " · 继续过滤其他应用";
-            }
-            return "已避让 VPN / 加速器 · 继续过滤其他应用";
+            return "检测到 VPN / 加速器 · 等待暂停生效";
         }
-        return "自动避让 VPN / 加速器，避免连接冲突";
+        return "未检测到 VPN / 加速器";
     }
 
     private String appExcludeSubtitle() {

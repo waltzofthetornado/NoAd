@@ -24,14 +24,37 @@ func TestVPNManagementParse(t *testing.T) {
 	}
 }
 
-func TestVPNConnectivityAndServiceParse(t *testing.T) {
+func TestVPNConnectivityParse(t *testing.T) {
 	connectivity := "NetworkAgentInfo{... VPN:com.cloudflare.cloudflareoneagent ... InterfaceName: tun0}"
 	if got := regexPackage(vpnConnectivityPattern, connectivity); got != "com.cloudflare.cloudflareoneagent" {
 		t.Fatalf("connectivity package=%q", got)
 	}
-	service := "* ServiceRecord{a1b2 u0 android.net.VpnService io.github.romanvht.byedpi/.services.ByeDpiVpnService}"
-	if got := regexPackage(vpnServiceRecordPattern, service); got != "io.github.romanvht.byedpi" {
-		t.Fatalf("service package=%q", got)
+}
+
+func TestVPNOwnerOutputsRequireActiveConnectivity(t *testing.T) {
+	management := "VPNs:\n" +
+		"0: com.vpn.test\n" +
+		"Active package name: com.vpn.test\n" +
+		"InterfaceName: my-tun7\n"
+	idleConnectivity := "NetworkAgentInfo{... Transports: WIFI Capabilities: INTERNET ...}\n"
+	owner := parseVPNOwnerOutputs(management, idleConnectivity)
+	if owner.Indicated {
+		t.Fatalf("vpn_management package alone must not indicate active VPN: %+v", owner)
+	}
+	if got := vpnInfoFromEvidence(nil, owner); got.Active {
+		t.Fatalf("prepared/stopped VPN must stay inactive: %+v", got)
+	}
+
+	activeConnectivity := "NetworkAgentInfo{... VPN:com.tailscale.ipn ... InterfaceName: tailnet0 ...}"
+	owner = parseVPNOwnerOutputs(management, activeConnectivity)
+	if !owner.Indicated || owner.Package != "com.tailscale.ipn" {
+		t.Fatalf("active connectivity evidence not merged: %+v", owner)
+	}
+	if !reflect.DeepEqual(owner.Interfaces, []string{"my-tun7", "tailnet0"}) {
+		t.Fatalf("merged interfaces=%v", owner.Interfaces)
+	}
+	if got := vpnInfoFromEvidence(nil, owner); !got.Active {
+		t.Fatalf("active connectivity evidence did not activate VPN: %+v", got)
 	}
 }
 

@@ -30,7 +30,6 @@ var (
 	vpnPackagePattern         = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+$`)
 	vpnActivePackagePattern   = regexp.MustCompile(`(?m)^\s*Active package name:\s*([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)\s*$`)
 	vpnManagementEntryPattern = regexp.MustCompile(`(?m)^\s*([0-9]+):\s*([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)\s*$`)
-	vpnServiceRecordPattern   = regexp.MustCompile(`(?m)ServiceRecord\{[^}\n]*\s([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+`)
 	vpnConnectivityPattern    = regexp.MustCompile(`(?m)\bVPN:\s*([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)`)
 	vpnTransportPattern       = regexp.MustCompile(`(?i)\bTransports:\s*[A-Z|_-]*\bVPN\b`)
 	vpnTransportInfoPattern   = regexp.MustCompile(`(?i)\bVpnTransportInfo\b`)
@@ -140,16 +139,17 @@ func detectVPNInterfaces() []string {
 }
 
 func detectVPNInfo(ifaces []string) VPNInfo {
-	// VpnService/vpn_management/connectivity indications can identify an
-	// active VPN even when its TUN interface has an arbitrary name or the
-	// interface listing is restricted. Always consult them before concluding
-	// that no VPN is active.
+	// Connectivity's active-network evidence can identify a VPN even when its
+	// TUN interface has an arbitrary name or the interface listing is
+	// restricted. Package metadata from vpn_management is not active-state
+	// evidence on its own.
 	owner := detectVPNOwner()
 	return vpnInfoFromEvidence(ifaces, owner)
 }
 
-// vpnInfoFromEvidence merges interface and dumpsys evidence, kept separate so
-// the package-only indication path can be tested without dumpsys or root.
+// vpnInfoFromEvidence merges live interface and connectivity evidence. Owner
+// metadata (package/UID/interface names) only enriches an already-proven VPN;
+// it must never turn package-only state into an active VPN on its own.
 func vpnInfoFromEvidence(ifaces []string, owner vpnOwner) VPNInfo {
 	seen := make(map[string]bool)
 	var merged []string
@@ -166,10 +166,12 @@ func vpnInfoFromEvidence(ifaces []string, owner vpnOwner) VPNInfo {
 	for _, name := range ifaces {
 		add(name, false)
 	}
-	for _, name := range owner.Interfaces {
-		add(name, true)
+	if owner.Indicated {
+		for _, name := range owner.Interfaces {
+			add(name, true)
+		}
 	}
-	if len(merged) == 0 && owner.Package == "" && !owner.Indicated {
+	if len(merged) == 0 && !owner.Indicated {
 		return VPNInfo{}
 	}
 	sort.Strings(merged)
@@ -243,33 +245,56 @@ func detectVPNOwner() vpnOwner {
 	if bin == "" {
 		return owner
 	}
+	var managementOut, connectivityOut string
 	if out, err := runDumpsys(bin, "vpn_management"); err == nil || strings.TrimSpace(out) != "" {
-		pkg, user := parseVPNManagement(out)
-		names := parseVPNInterfaceNames(out)
-		if pkg != "" || len(names) > 0 {
-			owner.Package = pkg
-			owner.UserID = user
-			owner.Interfaces = names
-			owner.Indicated = true
-			return owner
-		}
+		managementOut = out
 	}
 	if out, err := runDumpsys(bin, "connectivity"); err == nil || strings.TrimSpace(out) != "" {
-		pkg := regexPackage(vpnConnectivityPattern, out)
-		names := parseVPNInterfaceNames(out)
-		if pkg != "" || len(names) > 0 || connectivityIndicatesVPN(out) {
-			owner.Package = pkg
-			owner.Interfaces = names
-			owner.Indicated = true
-			return owner
+		connectivityOut = out
+	}
+	return parseVPNOwnerOutputs(managementOut, connectivityOut)
+}
+
+// parseVPNOwnerOutputs combines package metadata from vpn_management with
+// active-network evidence from connectivity. A prepared VPN can appear in
+// vpn_management (and its VpnService can be listed as a running service) while
+// no tunnel is connected, so those outputs only enrich metadata. Only live
+// connectivity VPN evidence sets Indicated.
+func parseVPNOwnerOutputs(managementOut, connectivityOut string) vpnOwner {
+	owner := vpnOwner{UserID: -1}
+	if strings.TrimSpace(managementOut) != "" {
+		pkg, user := parseVPNManagement(managementOut)
+		owner.Package = pkg
+		owner.UserID = user
+		owner.Interfaces = parseVPNInterfaceNames(managementOut)
+	}
+	if strings.TrimSpace(connectivityOut) == "" {
+		return owner
+	}
+	pkg := regexPackage(vpnConnectivityPattern, connectivityOut)
+	names := parseVPNInterfaceNames(connectivityOut)
+	if pkg == "" && len(names) == 0 && !connectivityIndicatesVPN(connectivityOut) {
+		return owner
+	}
+	if pkg != "" && pkg != owner.Package {
+		owner.Package = pkg
+		owner.UserID = -1
+	}
+	if len(names) > 0 {
+		owner.Interfaces = append(owner.Interfaces, names...)
+		sort.Strings(owner.Interfaces)
+		if len(owner.Interfaces) > 1 {
+			n := 1
+			for i := 1; i < len(owner.Interfaces); i++ {
+				if owner.Interfaces[i] != owner.Interfaces[n-1] {
+					owner.Interfaces[n] = owner.Interfaces[i]
+					n++
+				}
+			}
+			owner.Interfaces = owner.Interfaces[:n]
 		}
 	}
-	if out, err := runDumpsys(bin, "activity", "services", "android.net.VpnService"); err == nil || strings.TrimSpace(out) != "" {
-		if pkg := regexPackage(vpnServiceRecordPattern, out); pkg != "" {
-			owner.Package = pkg
-			owner.Indicated = true
-		}
-	}
+	owner.Indicated = true
 	return owner
 }
 

@@ -47,17 +47,23 @@ func TestVPNInterfaceEvidenceAndRenamedInterfaces(t *testing.T) {
 		t.Fatalf("parsed interface fields=%v", got)
 	}
 
-	// A VpnService/vpn_management/connectivity package is sufficient evidence
-	// on its own: the TUN interface may be completely renamed or absent from
-	// the net.Interfaces snapshot available to the daemon.
+	// Package metadata alone is not proof that a VPN is connected. A VPN app
+	// with a running/prepared VpnService or a stale vpn_management entry must
+	// not pause NoAd while the user has no VPN enabled.
 	ownerOnly := vpnInfoFromEvidence(nil, vpnOwner{Package: "com.tailscale.ipn", UserID: -1})
-	if !ownerOnly.Active || ownerOnly.Package != "com.tailscale.ipn" {
-		t.Fatalf("package-only VPN evidence not recognized: %+v", ownerOnly)
+	if ownerOnly.Active {
+		t.Fatalf("package-only VPN metadata must not activate VPN: %+v", ownerOnly)
 	}
 	for _, name := range []string{"customvpn", "tailnet0", "my-tun7"} {
-		if got := vpnInfoFromEvidence(nil, vpnOwner{UserID: -1, Interfaces: []string{name}}); !got.Active || !reflect.DeepEqual(got.Interfaces, []string{name}) {
-			t.Fatalf("indicated interface %q not recognized: %+v", name, got)
+		if got := vpnInfoFromEvidence(nil, vpnOwner{UserID: -1, Interfaces: []string{name}}); got.Active {
+			t.Fatalf("owner interface %q without active evidence must not activate VPN: %+v", name, got)
 		}
+		if got := vpnInfoFromEvidence(nil, vpnOwner{UserID: -1, Indicated: true, Interfaces: []string{name}}); !got.Active || !reflect.DeepEqual(got.Interfaces, []string{name}) {
+			t.Fatalf("active connectivity + interface %q not recognized: %+v", name, got)
+		}
+	}
+	if got := vpnInfoFromEvidence([]string{"tun0"}, vpnOwner{Package: "com.vpn.test", UserID: -1}); !got.Active || got.Package != "com.vpn.test" {
+		t.Fatalf("live interface with owner metadata not recognized: %+v", got)
 	}
 	if got := vpnInfoFromEvidence(nil, vpnOwner{UserID: -1}); got.Active {
 		t.Fatalf("no evidence must be inactive: %+v", got)

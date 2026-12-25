@@ -60,6 +60,30 @@ copy_if_missing "$MODDIR/config/allowlist.txt" "$DATA/allowlist.txt"
 copy_if_missing "$MODDIR/config/cleanup-skip.txt" "$DATA/cleanup-skip.txt"
 copy_if_missing "$MODDIR/config/hosts.clean" "$DATA/hosts.clean"
 
+# v1.4.0: merge the bundled domestic non-ad function allowlist into the user's
+# editable allowlist once. Existing user entries are preserved; the marker is
+# only written after every entry was appended successfully.
+CN_ALLOWLIST="$MODDIR/config/allowlist-cn.txt"
+CN_ALLOWLIST_MARKER="$DATA/state/allowlist-cn.version"
+CN_ALLOWLIST_HEADER="# --- 国内常用非广告域名（NoAd 内置，可编辑） ---"
+if [ -f "$CN_ALLOWLIST" ] && [ ! -f "$CN_ALLOWLIST_MARKER" ] && [ -f "$DATA/allowlist.txt" ]; then
+  CN_ALLOWLIST_FAILED=0
+  if ! grep -qxF -- "$CN_ALLOWLIST_HEADER" "$DATA/allowlist.txt" 2>/dev/null; then
+    printf '%s\n' "$CN_ALLOWLIST_HEADER" >> "$DATA/allowlist.txt" 2>/dev/null || CN_ALLOWLIST_FAILED=1
+  fi
+  while IFS= read -r cn_line || [ -n "$cn_line" ]; do
+    case "$cn_line" in
+      ''|'#'*) continue ;;
+    esac
+    if ! grep -qxF -- "$cn_line" "$DATA/allowlist.txt" 2>/dev/null; then
+      printf '%s\n' "$cn_line" >> "$DATA/allowlist.txt" 2>/dev/null || CN_ALLOWLIST_FAILED=1
+    fi
+  done < "$CN_ALLOWLIST"
+  if [ "$CN_ALLOWLIST_FAILED" = "0" ]; then
+    printf '1\n' > "$CN_ALLOWLIST_MARKER" 2>/dev/null || true
+  fi
+fi
+
 MODVER="$(sed -n 's/^version=//p' "$MODDIR/module.prop" 2>/dev/null | head -n 1)"
 OLDVER="$(cat "$DATA/state/version" 2>/dev/null)"
 UPGRADED=0
