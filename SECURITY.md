@@ -4,7 +4,7 @@
 
 | 版本 | 支持 |
 | --- | --- |
-| 1.2.x（最新发布） | ✅ |
+| 1.5.x（最新发布） | ✅ |
 | 更早版本 | ❌ |
 
 ## 报告漏洞
@@ -23,7 +23,7 @@
 
 NoAd 会请求系统级 root 权限，才能修改 hosts、配置 iptables/DNS 与系统清理。模块
 不再使用证书，也不再执行 HTTPS 解密或 HTTPS 过滤；当前仅保留 Hosts 与 DNS 过滤
-（DNS 使用 AdBlock Pro 的 abp-dns 核心）。升级时会尝试清理旧版本生成的 CA 私钥并
+（DNS 使用 AdGuard 的 dnsproxy + URL Filter 核心，并复用 AdBlock Pro 上游组件）。升级时会尝试清理旧版本生成的 CA 私钥并
 撤销相关系统/用户证书信任。请在可恢复的设备上安装并自行评估 root 模块的风险。
 
 域名 AI 解析功能由用户自行配置 OpenAI Chat Completions 兼容 API。API Key 保存在 NoAd 设置应用的私有 SharedPreferences；只有用户主动点击解析时，域名与提示内容才会发送到该 API。请只使用可信的 API 服务，并了解其计费与数据处理政策。

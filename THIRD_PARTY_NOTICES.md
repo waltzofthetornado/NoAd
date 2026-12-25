@@ -5,10 +5,16 @@ NoAd 的原始代码、文档和项目自有视觉素材以 **MIT** 许可证发
 
 ## DNS 过滤核心
 
+- **AdGuard dnsproxy** — Apache License 2.0 — https://github.com/AdguardTeam/dnsproxy
+  NoAd 的 DNS 服务端、监听与请求处理使用 dnsproxy v0.87.1，依赖通过 `backend/vendor/` 分发。
+  许可证全文：`licenses/LICENSE-dnsproxy.txt`。
+- **AdGuard URL Filter** — GNU General Public License 3.0 only — https://github.com/AdguardTeam/urlfilter
+  DNS 规则匹配使用 urlfilter v0.23.4，依赖通过 `backend/vendor/` 分发。
+  许可证全文：`licenses/LICENSE-urlfilter.txt`。
 - **AdBlock Pro (abp-dns)** — GNU General Public License 3.0 only — https://github.com/Ccmra404/AdBlock-Pro
-  NoAd 的 DNS 过滤使用其 `core/abp-dns` 的规则引擎、DNS 服务端与上游客户端，源码位于 `backend/abp/`，依赖通过 `backend/vendor/` 分发。
+  NoAd 保留其 `core/abp-dns` 的 `upstream`、`bootstrap`、`socketmark` 组件，源码位于 `backend/abp/`，用于带 `SO_MARK` 的上游传输、轮询与缓存；`rules`、`server`、`tproxy` 已不再使用。
   许可证全文：`licenses/LICENSE-AdBlock-Pro.txt`。
-  因此包含该核心的 NoAd 分发包整体按 GPL-3.0-only 提供；NoAd 自有代码仍保留 MIT 许可。
+  因为包含 GPL-3.0-only 的 URL Filter 与 AdBlock Pro 上游组件，包含这些组件的 NoAd 分发包整体按 GPL-3.0-only 提供；NoAd 自有代码仍保留 MIT 许可。
 
 ## 规则来源
 
@@ -31,7 +37,7 @@ NoAd 的原始代码、文档和项目自有视觉素材以 **MIT** 许可证发
 
 ## Go 运行时
 
-`module/bin/` 与发布 ZIP 中分发的后端二进制由 Go 1.24 编译，静态包含 Go 运行时与标准库。
+`module/bin/` 与发布 ZIP 中分发的后端二进制由 Go 1.27.4+ 编译，静态包含 Go 运行时与标准库。
 Go 运行时与标准库版权归 The Go Authors 所有，使用 BSD-3-Clause 许可证：
 
 - 许可证全文：`licenses/LICENSE-Go.txt`
@@ -39,10 +45,12 @@ Go 运行时与标准库版权归 The Go Authors 所有，使用 BSD-3-Clause �
 
 ## Go 依赖
 
-后端通过 `backend/vendor/` 分发以下依赖，许可证全文随各模块的 `LICENSE` 文件保留：
+后端通过 `backend/vendor/` 分发依赖，主要直接依赖包括以下模块；完整版本见 `backend/go.mod`，许可证全文随各模块的 `LICENSE` 文件保留：
 
-- `github.com/miekg/dns` v1.1.68 — BSD-3-Clause
-- `golang.org/x/net` v0.40.0、`golang.org/x/sys` v0.33.0、`golang.org/x/tools` v0.33.0、`golang.org/x/mod` v0.24.0、`golang.org/x/sync` v0.14.0 — BSD-3-Clause
+- `github.com/AdguardTeam/dnsproxy` v0.87.1 — Apache-2.0
+- `github.com/AdguardTeam/urlfilter` v0.23.4 — GPL-3.0-only
+- `github.com/miekg/dns` v1.1.73 — BSD-3-Clause
+- `golang.org/x/crypto` v0.59.0、`golang.org/x/net` v0.62.0、`golang.org/x/sys` v0.50.0、`golang.org/x/sync` v0.25.0、`golang.org/x/text` v0.44.0 — BSD-3-Clause
 
 ## 应用图标
 

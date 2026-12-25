@@ -78,6 +78,6 @@ fi
 
 ui_print "- 设置应用 NoAd 已内置为系统应用，重启后自动出现在桌面"
 ui_print "- 默认模式: Hosts + DNS 过滤 + 每 24 小时清理广告缓存"
-ui_print "- DNS 过滤由 AdBlock Pro（abp-dns）核心提供；不安装证书，不做 HTTPS 过滤"
+ui_print "- DNS 过滤由 AdGuard（dnsproxy + URL Filter）核心提供；不安装证书，不做 HTTPS 过滤"
 ui_print "- 安装完成后请重启设备"
 ui_print " "

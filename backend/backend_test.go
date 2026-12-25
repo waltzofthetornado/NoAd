@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	abprules "noad/abp/rules"
 )
 
 func TestDomainAndHostMatching(t *testing.T) {
@@ -53,23 +51,26 @@ func TestDomainAndHostMatching(t *testing.T) {
 	}
 }
 
-func TestCoreDNSRulesKeepSuffixAndAllowPrecedence(t *testing.T) {
+func TestDNSEngineKeepsSuffixAndAllowPrecedence(t *testing.T) {
 	hs := NewHostSet([]string{"ads.example.test", "example.com"}, []string{"ok.ads.example.test"})
-	engine, err := buildCoreDNSRules(hs)
+	engine, err := buildDNSEngine(hs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := engine.Match("sub.ads.example.test", 1); got.Verdict != abprules.VerdictBlock {
-		t.Fatalf("subdomain verdict=%v want block", got.Verdict)
+	if got := matchDNSEngine(engine, "sub.ads.example.test", 1); got.verdict != dnsRuleBlock {
+		t.Fatalf("subdomain verdict=%v want block", got.verdict)
 	}
-	if got := engine.Match("ok.ads.example.test", 1); got.Verdict != abprules.VerdictAllow {
-		t.Fatalf("allowlist verdict=%v want allow", got.Verdict)
+	if got := matchDNSEngine(engine, "ok.ads.example.test", 1); got.verdict != dnsRuleAllow {
+		t.Fatalf("allowlist verdict=%v want allow", got.verdict)
 	}
-	if got := engine.Match("example.com", 1); got.Verdict != abprules.VerdictBlock {
-		t.Fatalf("exact verdict=%v want block", got.Verdict)
+	if got := matchDNSEngine(engine, "example.com", 1); got.verdict != dnsRuleBlock {
+		t.Fatalf("exact verdict=%v want block", got.verdict)
 	}
-	if got := engine.Match("example.org", 1); got.Verdict != abprules.VerdictNone {
-		t.Fatalf("unrelated verdict=%v want none", got.Verdict)
+	if got := matchDNSEngine(engine, "example.org", 1); got.verdict != dnsRuleNone {
+		t.Fatalf("unrelated verdict=%v want none", got.verdict)
+	}
+	if got := matchDNSEngine(engine, "noad-selftest.invalid", 1); got.verdict != dnsRuleNone {
+		t.Fatalf("selftest verdict=%v want none (handled directly by handler)", got.verdict)
 	}
 }
 
@@ -293,7 +294,7 @@ func TestDNSServerBlockAndForward(t *testing.T) {
 		t.Fatalf("self-test query changed stats: %+v", snap0.Today)
 	}
 
-	// Blocked query → AdBlock Pro core IP block answer (0.0.0.0), stats blocked++.
+	// Blocked query → AdGuard DNS core IP block answer (0.0.0.0), stats blocked++.
 	q1, id1 := buildDNSQuery("ad.ads.example.test", 1)
 	if _, err := udp.Write(q1); err != nil {
 		t.Fatal(err)

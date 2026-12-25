@@ -14,7 +14,7 @@ const (
 )
 
 // RuleMatchLogger appends DNS rule hit/miss decisions to a dedicated runtime
-// log. It is written by the AdBlock Pro DNS core hook, so all access is
+// log. It is written by the AdGuard DNS core hook, so all access is
 // serialized and logging failures never affect traffic handling.
 type RuleMatchLogger struct {
 	mu   sync.Mutex

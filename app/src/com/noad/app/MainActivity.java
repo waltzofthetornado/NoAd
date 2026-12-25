@@ -658,7 +658,7 @@ public class MainActivity extends Activity {
         if (status.runtime.vpnPaused) return "VPN / 加速器运行中 · DNS 过滤暂时暂停";
         if (status.runtime.dnsActive) {
             if (!status.runtime.firewallOk) return "本地 DNS 已启动 · 防火墙重定向异常";
-            return "AdBlock Pro 核心 · 今日拦截 " + number(status.stats.dnsBlocked) + " 次";
+            return "AdGuard 核心 · 今日拦截 " + number(status.stats.dnsBlocked) + " 次";
         }
         if (!status.runtime.dnsError.isEmpty()) return shorten(status.runtime.dnsError, 56);
         return "已启用 · 等待生效";
@@ -823,7 +823,7 @@ public class MainActivity extends Activity {
         LinearLayout card = Ui.card(this);
         String version = status.moduleVersion == null || status.moduleVersion.isEmpty() ? "" : " " + status.moduleVersion;
         addRow(card, Ui.row(this, R.drawable.ic_info, R.color.blue, "NoAd" + version,
-                "Magisk 模块 · Hosts / DNS 过滤（AdBlock Pro 核心）· 域名 AI 解析 · 广告缓存清理", null, false, true, null), true);
+                "Magisk 模块 · Hosts / DNS 过滤（AdGuard 核心）· 域名 AI 解析 · 广告缓存清理", null, false, true, null), true);
         addRow(card, Ui.row(this, R.drawable.ic_download, R.color.blue, "检查更新",
                 "从 GitHub Releases 下载更新包，随后手动刷入", null, true, canMaintain(),
                 v -> checkForUpdates()), false);
@@ -873,7 +873,7 @@ public class MainActivity extends Activity {
     private void addFooter() {
         TextView footer = Ui.text(this,
                 "NoAd 默认不上传应用数据；域名 AI 解析只在你主动点击后，把域名与提示内容发送到你配置的 AI API。\n"
-                        + "API Key 仅保存在本机应用私有存储。DNS 过滤由 AdBlock Pro（abp-dns）核心提供；Hosts 过滤与广告缓存清理保持独立开关。",
+                        + "API Key 仅保存在本机应用私有存储。DNS 过滤由 AdGuard（dnsproxy + URL Filter）核心提供；Hosts 过滤与广告缓存清理保持独立开关。",
                 12f, R.color.tertiary, Ui.regular(this));
         footer.setGravity(Gravity.CENTER);
         footer.setLineSpacing(Ui.dp(this, 2f), 1f);

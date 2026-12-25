@@ -12,7 +12,7 @@
 ## 构建与测试
 
 项目包含 Go 后端、纯 Android SDK 构建的 Java 设置 App 与 Magisk / KernelSU 模块脚本；
-App 不使用 AndroidX / Gradle。依赖：Go 1.24（后端依赖通过 `backend/vendor/` 提供）、JDK、Android SDK（platform 与 build-tools）、`zip`。
+App 不使用 AndroidX / Gradle。依赖：Go 1.27.4+（后端依赖通过 `backend/vendor/` 提供）、JDK、Android SDK（platform 与 build-tools）、`zip`。
 
 ```sh
 # Go 单元测试
@@ -45,4 +45,4 @@ tools/package_module.sh
 ## 许可证
 
 NoAd 原始代码以 MIT 许可证发布；提交贡献即表示你同意以相同许可证发布你的贡献。
-`backend/abp/` 下的 AdBlock Pro DNS 核心遵循 GPL-3.0-only。第三方规则、图标与 Go 运行时声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+`backend/abp/` 下保留的 AdBlock Pro 上游组件遵循 GPL-3.0-only；DNS 核心使用 AdGuard dnsproxy（Apache-2.0）与 urlfilter（GPL-3.0-only）。第三方规则、图标与 Go 运行时声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

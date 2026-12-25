@@ -96,7 +96,7 @@ func dnsFlags(msg []byte) uint16 {
 
 // syntheticDNSError builds an authoritative-looking negative response that
 // preserves the question. It is used by test fakes and raw-DNS helpers; actual
-// filtered queries are answered by the AdBlock Pro DNS core.
+// filtered queries are answered by the AdGuard DNS core.
 func syntheticDNSError(query []byte, rcode uint16) []byte {
 	if len(query) < 12 {
 		return nil

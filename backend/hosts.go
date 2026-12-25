@@ -377,7 +377,7 @@ func ParseAllowlistStrict(data []byte) ([]string, error) {
 }
 
 // HostSet holds the active blocked and allowlisted domains. NoAd converts it
-// into AdBlock Pro core rules for the DNS server. Allowlisted suffixes take
+// into AdGuard core rules for the DNS server. Allowlisted suffixes take
 // precedence over block rules.
 type HostSet struct {
 	Block DomainSet

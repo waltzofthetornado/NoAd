@@ -122,8 +122,8 @@ func TestDNSLogsBlockedAndForwarded(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		`DNS 查询="ad.blocked.example.test" 类型=1 引擎=AdBlockPro 结论=命中 拦截规则 规则="||blocked.example.test^" 列表="noad-hosts" 动作=拦截`,
-		`DNS 查询="normal.example.test" 类型=1 引擎=AdBlockPro 结论=未命中 AdBlock Pro 规则 动作=转发`,
+		`DNS 查询="ad.blocked.example.test" 类型=1 引擎=AdGuard 结论=命中 拦截规则 规则="||blocked.example.test^" 列表="noad-hosts" 动作=拦截`,
+		`DNS 查询="normal.example.test" 类型=1 引擎=AdGuard 结论=未命中 AdGuard 规则 动作=转发`,
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("DNS rule log missing %q:\n%s", want, text)
