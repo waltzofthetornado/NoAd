@@ -22,9 +22,11 @@ const (
 )
 
 var (
-	// Include bare tun/tunl0 and VPN-like names with a separator prefix or a
-	// common engine name. A renamed TUN interface often keeps its recognizable
-	// name only in dumpsys, which is parsed separately below.
+	// VPN-like interface names with a separator prefix or a common engine name.
+	// Bare "tun" and kernel fallback tunnel devices (tunl0, ip_vti0, ...) are
+	// deliberately filtered out by isAutomaticVPNInterfaceName: they can exist
+	// even when no VPN is connected. Such names only count when connectivity
+	// has already provided explicit active-VPN evidence.
 	vpnInterfacePattern       = regexp.MustCompile(`(?i)^(?:[a-z0-9][a-z0-9_-]*[._-])?(?:tun|ppp|wg|ipsec|utun|vti|l2tp|tap|vpn|wireguard|tailscale|nordlynx|clash|mihomo|sing-?box|nekobox|nekoray)[a-z0-9._-]*$`)
 	vpnInterfaceFieldPattern  = regexp.MustCompile(`(?i)(?:^|[{,;\s])(?:interfaceName|mInterfaceName|mIfaceName|ifaceName|iface|interface)\s*[:=]\s*["']?([A-Za-z0-9_.-]{1,15})`)
 	vpnPackagePattern         = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+$`)
@@ -32,7 +34,6 @@ var (
 	vpnManagementEntryPattern = regexp.MustCompile(`(?m)^\s*([0-9]+):\s*([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)\s*$`)
 	vpnConnectivityPattern    = regexp.MustCompile(`(?m)\bVPN:\s*([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)`)
 	vpnTransportPattern       = regexp.MustCompile(`(?i)\bTransports:\s*[A-Z|_-]*\bVPN\b`)
-	vpnTransportInfoPattern   = regexp.MustCompile(`(?i)\bVpnTransportInfo\b`)
 	vpnUserIdPattern          = regexp.MustCompile(`(?m)^\s*userId=([0-9]+)\b`)
 )
 
@@ -85,16 +86,16 @@ func newVPNDetector() *vpnDetector {
 }
 
 // Detect returns a cached view of the active VPN and refreshes it immediately
-// when the set of VPN-like interfaces changes. Owner lookups use dumpsys and
-// /proc and are therefore cached for a while.
+// when the set of UP interfaces changes. Owner lookups use dumpsys and /proc
+// and are therefore cached for a while.
 func (d *vpnDetector) Detect() VPNInfo {
-	ifaces := detectVPNInterfaces()
+	ifaces := detectUpInterfaces()
 	key := strings.Join(ifaces, ",")
 
 	d.mu.Lock()
 	info := d.info
 	ttl := vpnOwnerUnknownTTL
-	if info.Active && len(ifaces) > 0 && info.Package != "" && len(info.UIDs) > 0 {
+	if info.Active && len(info.Interfaces) > 0 && info.Package != "" && len(info.UIDs) > 0 {
 		ttl = vpnOwnerKnownTTL
 	}
 	if key == d.ifaceKey && !d.checkedAt.IsZero() && time.Since(d.checkedAt) < ttl {
@@ -115,7 +116,7 @@ func (d *vpnDetector) Detect() VPNInfo {
 func filterVPNInterfaceNames(names []string) []string {
 	var out []string
 	for _, name := range names {
-		if validVPNInterfaceName(name) && vpnInterfacePattern.MatchString(name) {
+		if isAutomaticVPNInterfaceName(name) {
 			out = append(out, name)
 		}
 	}
@@ -123,7 +124,7 @@ func filterVPNInterfaceNames(names []string) []string {
 	return out
 }
 
-func detectVPNInterfaces() []string {
+func detectUpInterfaces() []string {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil
@@ -135,35 +136,69 @@ func detectVPNInterfaces() []string {
 		}
 		names = append(names, iface.Name)
 	}
-	return filterVPNInterfaceNames(names)
+	sort.Strings(names)
+	return names
 }
 
-func detectVPNInfo(ifaces []string) VPNInfo {
-	// Connectivity's active-network evidence can identify a VPN even when its
-	// TUN interface has an arbitrary name or the interface listing is
-	// restricted. Package metadata from vpn_management is not active-state
-	// evidence on its own.
+// isFallbackTunnelInterface identifies kernel fallback tunnel devices which
+// exist independently of a user VPN. tunl0 is particularly common on Android.
+func isFallbackTunnelInterface(name string) bool {
+	lower := strings.ToLower(name)
+	return strings.HasPrefix(lower, "tunl") || lower == "ip_vti0" || lower == "ip6_vti0"
+}
+
+// isAmbiguousTunnelInterface includes fallback devices and the bare "tun"
+// name. Bare "tun" is commonly a driver/control interface, but can also be a
+// real renamed tunnel, so it is accepted only when connectivity explicitly
+// indicates an active VPN.
+func isAmbiguousTunnelInterface(name string) bool {
+	return strings.EqualFold(name, "tun") || isFallbackTunnelInterface(name)
+}
+
+func isAutomaticVPNInterfaceName(name string) bool {
+	if !validVPNInterfaceName(name) || !vpnInterfacePattern.MatchString(name) {
+		return false
+	}
+	return !isAmbiguousTunnelInterface(name)
+}
+
+func detectVPNInfo(upIfaces []string) VPNInfo {
+	// The active VPN must have at least one live network interface. This
+	// prevents stale connectivity records, vpn_management metadata, or kernel
+	// fallback devices from pausing NoAd while no VPN is connected.
 	owner := detectVPNOwner()
-	return vpnInfoFromEvidence(ifaces, owner)
+	return vpnInfoFromEvidence(upIfaces, owner)
 }
 
-// vpnInfoFromEvidence merges live interface and connectivity evidence. Owner
-// metadata (package/UID/interface names) only enriches an already-proven VPN;
-// it must never turn package-only state into an active VPN on its own.
-func vpnInfoFromEvidence(ifaces []string, owner vpnOwner) VPNInfo {
+// vpnInfoFromEvidence merges live UP interfaces and connectivity evidence.
+// Owner metadata (package/UID/interface names) only enriches an already-proven
+// VPN; it must never turn package-only state into an active VPN on its own.
+// A live interface matching the VPN pattern, or a live interface confirmed by
+// active connectivity evidence, is required.
+func vpnInfoFromEvidence(upIfaces []string, owner vpnOwner) VPNInfo {
+	live := make(map[string]string, len(upIfaces))
+	for _, name := range upIfaces {
+		if validVPNInterfaceName(name) {
+			live[strings.ToLower(name)] = name
+		}
+	}
 	seen := make(map[string]bool)
 	var merged []string
 	add := func(name string, indicated bool) {
-		if seen[name] || !validVPNInterfaceName(name) {
+		actual, ok := live[strings.ToLower(name)]
+		if !ok || seen[actual] || !validVPNInterfaceName(actual) {
 			return
 		}
-		if !vpnInterfacePattern.MatchString(name) && !(indicated && isIndicatedVPNInterfaceName(name)) {
+		if isFallbackTunnelInterface(actual) {
 			return
 		}
-		seen[name] = true
-		merged = append(merged, name)
+		if !isAutomaticVPNInterfaceName(actual) && !(indicated && isIndicatedVPNInterfaceName(actual)) {
+			return
+		}
+		seen[actual] = true
+		merged = append(merged, actual)
 	}
-	for _, name := range ifaces {
+	for _, name := range upIfaces {
 		add(name, false)
 	}
 	if owner.Indicated {
@@ -171,7 +206,7 @@ func vpnInfoFromEvidence(ifaces []string, owner vpnOwner) VPNInfo {
 			add(name, true)
 		}
 	}
-	if len(merged) == 0 && !owner.Indicated {
+	if len(merged) == 0 {
 		return VPNInfo{}
 	}
 	sort.Strings(merged)
@@ -191,10 +226,15 @@ func isIndicatedVPNInterfaceName(name string) bool {
 	if !validVPNInterfaceName(name) {
 		return false
 	}
+	if isFallbackTunnelInterface(name) {
+		return false
+	}
 	lower := strings.ToLower(name)
 	for _, prefix := range []string{
 		"lo", "wlan", "wifi", "swlan", "softap", "p2p", "rmnet", "eth",
 		"dummy", "sit", "ip6tnl", "gre", "erspan", "ifb", "veth", "bridge",
+		"ccmni", "pdp", "clat", "v4-", "v6-", "usb", "rndis", "ncm", "bt",
+		"bond", "team", "virbr", "docker",
 	} {
 		// "lo" would also match random names such as "local"; only exclude the
 		// loopback name itself. Other prefixes identify normal Android data
@@ -214,8 +254,9 @@ func isIndicatedVPNInterfaceName(name string) bool {
 
 // parseVPNInterfaceNames extracts interface fields from VPN diagnostics. It is
 // deliberately restricted to fields named like an interface and excludes
-// ordinary Wi-Fi/cellular data interfaces; the caller only invokes it after a
-// VPN package/network indication was recognized.
+// ordinary Wi-Fi/cellular data interfaces. Connectivity names are parsed only
+// after explicit active-VPN evidence was recognized; management metadata is
+// never treated as active-state evidence by itself.
 func parseVPNInterfaceNames(out string) []string {
 	matches := vpnInterfaceFieldPattern.FindAllStringSubmatch(out, -1)
 	set := make(map[string]bool)
@@ -258,8 +299,10 @@ func detectVPNOwner() vpnOwner {
 // parseVPNOwnerOutputs combines package metadata from vpn_management with
 // active-network evidence from connectivity. A prepared VPN can appear in
 // vpn_management (and its VpnService can be listed as a running service) while
-// no tunnel is connected, so those outputs only enrich metadata. Only live
-// connectivity VPN evidence sets Indicated.
+// no tunnel is connected, so those outputs only enrich metadata. Only explicit
+// active connectivity VPN evidence (VPN:<package> or a VPN transport) sets
+// Indicated. Merely listing an interface in a large connectivity dump is not
+// proof of a connected VPN.
 func parseVPNOwnerOutputs(managementOut, connectivityOut string) vpnOwner {
 	owner := vpnOwner{UserID: -1}
 	if strings.TrimSpace(managementOut) != "" {
@@ -272,10 +315,10 @@ func parseVPNOwnerOutputs(managementOut, connectivityOut string) vpnOwner {
 		return owner
 	}
 	pkg := regexPackage(vpnConnectivityPattern, connectivityOut)
-	names := parseVPNInterfaceNames(connectivityOut)
-	if pkg == "" && len(names) == 0 && !connectivityIndicatesVPN(connectivityOut) {
+	if pkg == "" && !connectivityIndicatesVPN(connectivityOut) {
 		return owner
 	}
+	names := parseVPNInterfaceNames(connectivityOut)
 	if pkg != "" && pkg != owner.Package {
 		owner.Package = pkg
 		owner.UserID = -1
@@ -299,11 +342,12 @@ func parseVPNOwnerOutputs(managementOut, connectivityOut string) vpnOwner {
 }
 
 // connectivityIndicatesVPN recognizes Android connectivity dumps even when
-// they omit the older "VPN:<package>" token. NetworkCapabilities renders a VPN
-// transport as "Transports: VPN" (possibly combined with UNDERLYING transports),
-// and newer releases also include a VpnTransportInfo object.
+// they omit the older "VPN:<package>" token. NetworkCapabilities renders an
+// active VPN transport as "Transports: ...VPN". A VpnTransportInfo object is
+// also printed for prepared/non-active VPN objects on some releases, so the
+// mere presence of that object is not treated as active evidence.
 func connectivityIndicatesVPN(out string) bool {
-	return vpnTransportPattern.MatchString(out) || vpnTransportInfoPattern.MatchString(out)
+	return vpnTransportPattern.MatchString(out)
 }
 
 func dumpsysBinary() string {

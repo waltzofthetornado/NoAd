@@ -36,16 +36,20 @@ func TestVPNOwnerOutputsRequireActiveConnectivity(t *testing.T) {
 		"0: com.vpn.test\n" +
 		"Active package name: com.vpn.test\n" +
 		"InterfaceName: my-tun7\n"
-	idleConnectivity := "NetworkAgentInfo{... Transports: WIFI Capabilities: INTERNET ...}\n"
+	idleConnectivity := "NetworkAgentInfo{... Transports: WIFI Capabilities: INTERNET ...}\n" +
+		"NetworkAgentInfo{... InterfaceName: ccmni0 ...}\n" +
+		"NetworkAgentInfo{... mInterfaceName: v4-rmnet_data0 ...}\n" +
+		"VpnTransportInfo{type=1 sessionId=42}\n"
 	owner := parseVPNOwnerOutputs(management, idleConnectivity)
 	if owner.Indicated {
-		t.Fatalf("vpn_management package alone must not indicate active VPN: %+v", owner)
+		t.Fatalf("management metadata and unrelated interfaces must not indicate active VPN: %+v", owner)
 	}
-	if got := vpnInfoFromEvidence(nil, owner); got.Active {
+	if got := vpnInfoFromEvidence([]string{"ccmni0", "v4-rmnet_data0", "wlan0", "tunl0"}, owner); got.Active {
 		t.Fatalf("prepared/stopped VPN must stay inactive: %+v", got)
 	}
 
-	activeConnectivity := "NetworkAgentInfo{... VPN:com.tailscale.ipn ... InterfaceName: tailnet0 ...}"
+	activeConnectivity := "NetworkAgentInfo{... VPN:com.tailscale.ipn ... InterfaceName: tailnet0 ...}\n" +
+		"NetworkAgentInfo{... InterfaceName: wlan0 ...}"
 	owner = parseVPNOwnerOutputs(management, activeConnectivity)
 	if !owner.Indicated || owner.Package != "com.tailscale.ipn" {
 		t.Fatalf("active connectivity evidence not merged: %+v", owner)
@@ -53,7 +57,10 @@ func TestVPNOwnerOutputsRequireActiveConnectivity(t *testing.T) {
 	if !reflect.DeepEqual(owner.Interfaces, []string{"my-tun7", "tailnet0"}) {
 		t.Fatalf("merged interfaces=%v", owner.Interfaces)
 	}
-	if got := vpnInfoFromEvidence(nil, owner); !got.Active {
+	if got := vpnInfoFromEvidence(nil, owner); got.Active {
+		t.Fatalf("active metadata without a live VPN interface must stay inactive: %+v", got)
+	}
+	if got := vpnInfoFromEvidence([]string{"tailnet0", "wlan0"}, owner); !got.Active {
 		t.Fatalf("active connectivity evidence did not activate VPN: %+v", got)
 	}
 }
@@ -139,6 +146,30 @@ func TestVPNInterfaceValidation(t *testing.T) {
 	for name, want := range matches {
 		if got := vpnInterfacePattern.MatchString(name); got != want {
 			t.Errorf("vpnInterfacePattern(%q)=%v want %v", name, got, want)
+		}
+	}
+	automatic := map[string]bool{
+		"tun0":        true,
+		"wg1":         true,
+		"ppp0":        true,
+		"ipsec0":      true,
+		"my-tun0":     true,
+		"vpn_tun1":    true,
+		"tailscale0":  true,
+		"nordlynx":    true,
+		"sing-box":    true,
+		"tun":         false,
+		"tunl0":       false,
+		"ip_vti0":     false,
+		"ip6_vti0":    false,
+		"wlan0":       false,
+		"rmnet_data0": false,
+		"eth0":        false,
+		"lo":          false,
+	}
+	for name, want := range automatic {
+		if got := isAutomaticVPNInterfaceName(name); got != want {
+			t.Errorf("isAutomaticVPNInterfaceName(%q)=%v want %v", name, got, want)
 		}
 	}
 }

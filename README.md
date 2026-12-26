@@ -8,7 +8,7 @@
 
 **NoAd** 是一个 Magisk / KernelSU 模块：在系统层组合 **Hosts 规则、DNS 过滤**，可按应用排除，并每 24 小时清理一次应用缓存里的广告 SDK 数据。DNS 过滤使用 AdGuard 的 **dnsproxy + URL Filter** 核心，并复用带 fwmark 的上游客户端，支持在 App 中配置上游 DNS。刷入时和开机后，模块会自动安装/更新名为 **NoAd** 的 HyperOS Miuix 风格设置应用（支持莫奈/壁纸动态取色与预设配色），无需手动安装；重启后它也会作为系统应用出现。
 
-> 版本 1.5.0 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
+> 版本 1.5.1 · Android 8.0+ (API 26) · Magisk / KernelSU · `arm64-v8a` / `armeabi-v7a` / `x86_64`
 
 ---
 
@@ -21,7 +21,7 @@
 | 远程规则更新 | 按规则集从 `sources.txt`（拦截）与 `sources-allow.txt`（放行）下载并更新各自的缓存；同一规则集内按顺序尝试镜像，远程失败时保留该规则集自己的旧缓存。活跃 Hosts 只合并当前启用拦截规则集的缓存，并从活跃 Hosts 中按后缀剔除放行规则命中的域名；放行规则同时写入供 DNS 判断使用的放行列表。默认每周自动更新一次，也可在 App 内立即更新。 |
 | DNS 过滤 | iptables 将本机 UDP/TCP 53 重定向到 `127.0.0.1:5353`；由 **AdGuard dnsproxy**（DNS 服务端与请求处理）+ **URL Filter**（规则匹配）核心完成过滤，上游传输复用带 fwmark 的 AdBlock Pro upstream 客户端。命中规则时 A/AAAA 返回 `0.0.0.0`/`::`，其他类型返回空的 NOERROR；支持白名单、自定义上游、缓存、IPv4/IPv6 与 CNAME 链拦截。 |
 | DNS 上游设置 | 在 App 的“规则 → DNS 上游”中管理最多 8 个普通 DNS 服务器（IPv4/IPv6，可带端口），支持测试与恢复推荐值；保存后守护进程热重载并重新自检。不支持 DoH / DoT / 域名地址。 |
-| VPN / 加速器兼容 | 仅在检测到实际活动的 VPN 接口或系统连接状态中的 VPN 网络时完整暂停 NoAd（Hosts 切到干净文件、关闭本地 DNS 并撤销重定向），退出 VPN 后自动恢复；仅安装 VPN 应用、存在 `vpn_management` 预配置项或 `VpnService` 服务记录不会触发暂停。默认开启。 |
+| VPN / 加速器兼容 | 仅在存在实际 UP 的 VPN 接口，并且系统连通性明确报告活动 VPN 网络时完整暂停 NoAd（Hosts 切到干净文件、关闭本地 DNS 并撤销重定向），退出 VPN 后自动恢复；普通移动/Wi-Fi 接口（`ccmni*`、`pdp*`、`clat*`、`v4-*` 等）、`tunl0`/`ip_vti0` 回退隧道、裸 `tun`、仅安装 VPN 应用、`vpn_management` 预配置项、`VpnTransportInfo` 或未连接的 `VpnService` 服务记录不会触发暂停。默认开启。 |
 | 排除应用 | 在“规则 → 排除应用”中选择要放行的应用；启用排除时全局 Hosts 暂停，DNS 过滤对其他应用继续生效，被排除应用的 UID 绕过 DNS 重定向。若 UID 无法解析或系统不支持 owner match，则暂停透明过滤以避免断网。 |
 | 广告缓存清理 | 每 24 小时扫描 `/data/user`、`/data/user_de`、`/data/media/*/Android/data` 中的 App `cache` 目录，只删除名称符合广告 SDK 特征的子目录/文件，不碰应用数据、数据库与普通缓存。 |
 | 定时可靠性 | 上次清理时间写入 `state/cleanup.json`；即使频繁重启，也不会出现“每次开机都清一次”，离线或错过后会在下一次守护进程检查时补做。 |
@@ -38,7 +38,7 @@
 
 ## 安装
 
-1. 下载发布包 `NoAd-v1.5.0.zip`（本仓库 Releases，或自行执行构建脚本生成）。
+1. 下载发布包 `NoAd-v1.5.1.zip`（本仓库 Releases，或自行执行构建脚本生成）。
 2. 在 **Magisk / KernelSU 管理器 → 模块 → 从本地安装**，选择该 zip。
 3. 安装完成后 **重启设备**。刷入脚本会尝试通过 `pm install -r` 立即安装/更新内置 NoAd 设置应用；若刷入环境无法使用 `pm`，开机的 `service.sh` 会自动重试，日志在 `/data/adb/noad/log/apk-install.log`。
 4. 桌面会出现 **NoAd** 图标；第一次打开需要在 root 管理器弹窗中授予 Root 权限。
@@ -80,7 +80,7 @@
 
 - 只有标记为 `0x04000000` 的 NoAd 自身出站 DNS 套接字绕过重定向；这是高位的非网络选择 fwmark，不改变 Android 的默认网络选择。重定向前后与运行期都有自检，见上文。
 - DNS 只监听 `127.0.0.1`/`::1`，不向局域网暴露；IPv6 监听不可用时不会安装 IPv6 DNS 重定向，IPv4 过滤继续工作。
-- 启用 VPN / 加速器兼容时，守护进程会识别实际处于活动状态的常见 VPN 接口（`tun`、`ppp`、`wg`、`ipsec` 等），以及 `dumpsys connectivity` 中活动的 VPN 网络证据；检测到正在运行的 VPN/加速器时完整暂停 NoAd：Hosts 切到干净文件、关闭本地 DNS 并撤销重定向，退出 VPN 后自动恢复。仅安装 VPN 应用、存在预配置的 `VPNs` 条目或已创建但未连接的 `VpnService` 服务记录不会触发暂停，避免无 VPN 时误显示“已避让”。这样可避免 VPN 接管 DNS 时 NoAd 仍重定向端口 53 或继续注入 Hosts 导致的连接冲突。
+- 启用 VPN / 加速器兼容时，守护进程只在系统存在真实 UP 的 VPN 接口时才视为活动，并且会排除 `tunl0`、`ip_vti0`、`ip6_vti0` 等内核回退隧道、裸 `tun` 以及 `ccmni*`、`pdp*`、`clat*`、`v4-*`、`v6-*`、`rmnet*`、`wlan*` 等普通数据接口；`dumpsys connectivity` 必须给出明确的 VPN 包名或 `Transports: ... VPN` 证据，`vpn_management` 预配置项、`VpnTransportInfo`、仅安装的 VPN 应用、已创建但未连接的 `VpnService` 服务记录以及单独的接口名都只作元数据，不触发暂停。检测到正在运行的 VPN/加速器时完整暂停 NoAd：Hosts 切到干净文件、关闭本地 DNS 并撤销重定向，退出 VPN 后自动恢复，避免无 VPN 时误显示“已避让”。这样可避免 VPN 接管 DNS 时 NoAd 仍重定向端口 53 或继续注入 Hosts 导致的连接冲突。
 - 在“规则 → 排除应用”中选择的应用，会解析为各用户下的 UID，并在 DNS 重定向链顶部插入 `-m owner --uid-owner <uid>` 的 `RETURN` 规则；排除生效时全局 Hosts 暂停，DNS 过滤对其他应用继续生效，而被排除应用同时绕过 Hosts 与 DNS。包名到 UID 的解析会尝试 `/data/system/packages.list`、运行进程和应用数据目录；若排除项无法解析到 UID，或系统不支持 owner match，则暂停透明过滤以避免排除应用断网。
 
 ### 启动阶段
@@ -130,7 +130,7 @@
   - 顶部显示保护状态卡与运行警告。
   - `Hosts 规则`：开关；规则管理、订阅和立即更新移到 `规则` 页。
   - `DNS 过滤`：开关；运行中显示“AdGuard 核心”，排除应用移到 `规则` 页。
-  - `VPN / 加速器兼容`：开关；仅在检测到实际运行的 VPN/加速器时完整暂停 NoAd（Hosts 干净 + DNS 与重定向关闭），退出后自动恢复；无 VPN 时显示“未检测到 VPN / 加速器”。
+  - `VPN / 加速器兼容`：开关；仅在存在实际 UP 的 VPN 接口时完整暂停 NoAd（Hosts 干净 + DNS 与重定向关闭），退出后自动恢复；普通数据接口、内核回退隧道、裸 `tun`、预配置项和未连接服务不会触发暂停；无 VPN 时显示“未检测到 VPN / 加速器”。
   - `广告缓存清理`：开关与 `立即清理广告缓存`。
   - 总开关关闭后，系统 hosts 切回干净版本，iptables 重定向全部撤销，定时清理暂停；配置会保留。
 - **规则**：
@@ -239,7 +239,7 @@ Hosts 规则管理页是唯一规则编辑入口（从底部 `规则` 页进入�
 | `enabled` | `1` | 总开关。`0` 时 hosts 切回干净文件并撤销全部重定向（配置保留）。 |
 | `hosts_enabled` | `1` | Hosts 规则开关。 |
 | `dns_enabled` | `1` | DNS 过滤开关。 |
-| `vpn_compat` | `1` | VPN / 加速器兼容；启用时仅在检测到实际运行的 VPN/加速器时完整暂停 NoAd（Hosts 干净、关闭本地 DNS 并撤销重定向），退出 VPN 后自动恢复；仅安装应用或存在未连接的 `VpnService` 不触发暂停。 |
+| `vpn_compat` | `1` | VPN / 加速器兼容；启用时仅在存在实际 UP 的 VPN 接口且连通性明确报告活动 VPN 网络时完整暂停 NoAd（Hosts 干净、关闭本地 DNS 并撤销重定向），退出 VPN 后自动恢复；普通数据接口、`tunl0` 等回退隧道、裸 `tun`、仅安装应用或存在未连接的 `VpnService` 不触发暂停。 |
 | `cleanup_enabled` | `1` | 定时清理开关。 |
 | `cleanup_interval_hours` | `24` | 清理间隔，1–720 小时；App 不暴露此高级项，可手动修改。 |
 | `hosts_auto_update` | `1` | 是否自动更新 Hosts。 |
@@ -323,7 +323,7 @@ cd backend && go test ./...
 cd backend && NOAD_NET_TEST=1 go test -run TestFetchHostsNetwork -v .
 
 # 生成 App 更新清单（发布时上传为 update.json）
-tools/make_update_manifest.py --tag v1.5.0 --notes release-notes-v1.5.0.md --dist dist
+tools/make_update_manifest.py --tag v1.5.1 --notes release-notes-v1.5.1.md --dist dist
 
 # 离线重算内置 hosts 基础表（使用 assets/ 中的快照）
 tools/rebuild_base_hosts.sh
@@ -334,7 +334,7 @@ tools/rebuild_base_hosts.sh
 - App 的版本检查优先读取发布资产 `update.json`，不会请求 `api.github.com`；发布新版本时需使用 `tools/make_update_manifest.py` 生成该文件并上传到对应 GitHub Release，同时上传 `SHA256SUMS-<tag>.txt` 供旧版本回退校验。
 - 构建脚本面向 Linux/macOS 主机。如果 Android build-tools 只有 x86_64 二进制而主机是 ARM64，可用 `qemu-x86_64-static` 包装 `aapt2` 和 `zipalign`，并通过环境变量传给 `build_apk.sh`；普通 x86_64 主机可直接使用 SDK 的 build-tools。
 - App 使用纯平台 API（无 AndroidX、无 Gradle），以 `aapt2 + javac + d8 + apksigner` 直接构建；HyperOS Miuix 风格由项目内自绘组件实现（浮动胶囊底栏、Material 开关、对话框、底部操作表、卡片与行动区），不引入 Material Components 库。
-- APK 版本号/版本名从 `module/module.prop` 读取（当前 `150` / `1.5.0`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.5.0`。
+- APK 版本号/版本名从 `module/module.prop` 读取（当前 `151` / `1.5.1`；这是 app 的 `versionCode`，与模块的 `versionCode` 相同以便对齐）。模块版本为 `1.5.1`。
 
 ### 目录结构
 
@@ -369,11 +369,11 @@ tools/rebuild_base_hosts.sh
 
 ## 测试与验证状态
 
-- 后端自动化测试（`go test ./...`）覆盖：域名解析/规则严格校验/白名单优先级、hosts 离线构建、hosts 被 bind mount 占用时的原地更新回退、hosts 失败日志、日志尾部读取/路径校验与日志汇总、规则集订阅迁移/校验/保存、规则集分类（拦截/放行）、规则集独立缓存及删除/停用后的即时重建、缓存清理安全边界、VPN 仅活动接口/连通性证据判定、VPN 所属包与 UID 识别、VPN 完整暂停与排除应用策略、排除应用包名校验、UID 解析后备、防火墙清理链/删除规则失败上报、广告缓存识别与真实临时目录清理、AdGuard（dnsproxy + URL Filter）核心规则加载/后缀与放行优先级、DNS 服务端拦截（IP 模式）/上游转发/CNAME 链与 NAT64 探测、DNS 上游地址规范化/配置保存/多上游探测、备份导出/严格校验/恢复回滚、规则命中日志。
+- 后端自动化测试（`go test ./...`）覆盖：域名解析/规则严格校验/白名单优先级、hosts 离线构建、hosts 被 bind mount 占用时的原地更新回退、hosts 失败日志、日志尾部读取/路径校验与日志汇总、规则集订阅迁移/校验/保存、规则集分类（拦截/放行）、规则集独立缓存及删除/停用后的即时重建、缓存清理安全边界、VPN 仅活动接口/连通性证据判定、普通数据接口（`ccmni*`/`v4-*` 等）与 `tun`/`tunl0` 回退隧道误判回归、VPN 所属包与 UID 识别、VPN 完整暂停与排除应用策略、排除应用包名校验、UID 解析后备、防火墙清理链/删除规则失败上报、广告缓存识别与真实临时目录清理、AdGuard（dnsproxy + URL Filter）核心规则加载/后缀与放行优先级、DNS 服务端拦截（IP 模式）/上游转发/CNAME 链与 NAT64 探测、DNS 上游地址规范化/配置保存/多上游探测、备份导出/严格校验/恢复回滚、规则命中日志。
 - 真实规则源下载测试（`NOAD_NET_TEST=1`）覆盖了 AdAway 拉取与合并；生产默认源中的 1Hosts jsDelivr/GitHub 镜像逻辑与其一致。
-- v1.5.0 已通过后端三架构交叉编译、Go 自动化测试、AdGuard dnsproxy + URL Filter 核心 DNS 集成测试（规则优先级、selftest、CNAME 链、NAT64 探测、AAAA/HTTPS 拦截响应与规则日志），以及 App 的 `aapt2`/`javac`/`d8` 构建；签名 APK 已通过 `apksigner verify`（v2/v3，原签名证书）与 `aapt2 dump badging`（`150` / `1.5.0`）检查；`allowlist-cn.txt` 的一次性合并已用 busybox ash 脚本模拟（自定义条目保留、重复执行幂等）。模块打包阶段会归一化文本换行并校验，防止 Windows 工作区产生的 CRLF 脚本进入发布包；发布包内所有 `.sh` 脚本已用 `sh -n` 检查。签名密钥不随仓库分发。
+- v1.5.1 已通过后端三架构交叉编译、Go 自动化测试（含 VPN 检测回归）、App 的 `aapt2`/`javac`/`d8` 构建；签名 APK 已通过 `apksigner verify`（v2/v3，原签名证书）与 `aapt2 dump badging`（`151` / `1.5.1`）检查；v1.5.0 引入的 AdGuard dnsproxy + URL Filter 核心 DNS 集成测试（规则优先级、selftest、CNAME 链、NAT64 探测、AAAA/HTTPS 拦截响应与规则日志）继续通过；`allowlist-cn.txt` 的一次性合并已用 busybox ash 脚本模拟（自定义条目保留、重复执行幂等）。模块打包阶段会归一化文本换行并校验，防止 Windows 工作区产生的 CRLF 脚本进入发布包；发布包内所有 `.sh` 脚本已用 `sh -n` 检查。签名密钥不随仓库分发。
 - 模块 ZIP 已通过完整性检查。
-- **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 自动安装 APK → 重启 → 桌面 App 启动”的端到端验证，也未在真机上验证 App 内更新包下载与保存、运行日志三页汇总与快捷添加规则、日志域名高亮/点击填入、订阅页网络流程、拦截/放行分类导入与放行规则网络流程、VPN / 加速器完整暂停与恢复、排除应用暂停 Hosts 行为、卸载后的 DNS 端口与防火墙链清理、HyperOS Miuix 外观、莫奈/壁纸取色、通知栏常驻统计与权限/开机恢复、DNS 上游测试与热重载、备份/恢复的文件选择器与回滚流程，以及 hosts 挂载失败后的卸载重试逻辑；域名 AI 解析未使用真实 API Key 做在线调用验证。v1.5.0 的 AdGuard DNS 核心切换也未在真机上进行长时间流量压测、断网恢复与重启稳定性验证。zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
+- **尚未完成**：由于交付环境没有 root 运行时，未在本机或真机上执行“刷入 ZIP → 自动安装 APK → 重启 → 桌面 App 启动”的端到端验证，也未在真机上验证 App 内更新包下载与保存、运行日志三页汇总与快捷添加规则、日志域名高亮/点击填入、订阅页网络流程、拦截/放行分类导入与放行规则网络流程、VPN / 加速器完整暂停与恢复、排除应用暂停 Hosts 行为、卸载后的 DNS 端口与防火墙链清理、HyperOS Miuix 外观、莫奈/壁纸取色、通知栏常驻统计与权限/开机恢复、DNS 上游测试与热重载、备份/恢复的文件选择器与回滚流程，以及 hosts 挂载失败后的卸载重试逻辑；域名 AI 解析未使用真实 API Key 做在线调用验证。v1.5.0 的 AdGuard DNS 核心切换也未在真机上进行长时间流量压测、断网恢复与重启稳定性验证；v1.5.1 的 VPN 误判修正仍需在报告问题的设备上确认。zygote 命名空间传播与不同 OEM 的 iptables/mount 行为是本项目最需要在真机上确认的部分。建议先在可恢复的测试设备上刷入，并保留 root 管理器的模块禁用/卸载能力。
 
 ---
 
@@ -386,7 +386,7 @@ tools/rebuild_base_hosts.sh
 - 域名 AI 解析依赖用户自己配置的 OpenAI Chat Completions 兼容 HTTPS API；不内置服务商与模型，不支持 HTTP API、自定义请求头或非兼容接口。解析结果仅为基于域名特征的启发式判断，不会自动修改规则；API 调用会把域名与提示发送给第三方服务。
 - 清理功能依赖目录/文件名的启发式匹配，可能漏掉用随机名/首字母缩写且不在特征表里的 SDK 缓存，也可能删除名为 `ads` 的普通缓存目录（仅限 `cache` 内）。可通过 `cleanup-skip.txt` 排除整包。不清理 `files/`、`databases/`、`shared_prefs/`。
 - 只过滤本机（OUTPUT）流量，不对热点/网络共享的其它设备做透明代理。
-- 设备若缺少 `iptables`/`ip6tables`、`xt_mark`、`SO_MARK` 权限或相关内核能力，DNS 重定向会被自动停用并在 App 中提示；Hosts 与清理仍可用。IPv6 netfilter 不可用时会退化为只过滤 IPv4；IPv6 DNS 监听不可用时不会安装 IPv6 重定向。VPN 检测依赖实际活动接口或 `dumpsys connectivity` 中的活动 VPN 网络；无法识别 VPN 时不会触发完整暂停。
+- 设备若缺少 `iptables`/`ip6tables`、`xt_mark`、`SO_MARK` 权限或相关内核能力，DNS 重定向会被自动停用并在 App 中提示；Hosts 与清理仍可用。IPv6 netfilter 不可用时会退化为只过滤 IPv4；IPv6 DNS 监听不可用时不会安装 IPv6 重定向。VPN 检测依赖实际 UP 的 VPN 接口；普通数据接口、内核回退隧道、裸 `tun`、仅 `VpnTransportInfo`/接口名或预配置项都不会触发完整暂停；无法识别 VPN 时不会触发完整暂停。
 - 通知栏常驻统计仅在屏幕点亮时刷新，屏幕关闭时保留最后一次内容，因此可能滞后；它不记录逐域名统计，也不保证在系统强制停止前台服务后持续更新。
 - 备份文件未加密，包含网络设置、规则和排除应用列表；请自行妥善保管。备份不包含 AI 配置/API Key、通知开关、日志与统计；恢复不会自动在另一台设备上重新应用 App 私有设置。
 - 动态取色依赖系统或壁纸颜色接口；在缺少对应接口/OEM 实现不兼容时会回退到内置预设，固定配色不随系统壁纸或莫奈色变化。
@@ -400,6 +400,7 @@ tools/rebuild_base_hosts.sh
 
 ## 更新日志
 
+- **v1.5.1**（2026-12-26）：修复未连接 VPN 时仍判定为 VPN/加速器活动并显示“已避让 VPN”的问题。VPN 活跃现在要求存在实际 UP 的 VPN 接口；`dumpsys connectivity` 仅在出现 VPN 包名或 `Transports: ... VPN` 时才算活动 VPN 证据，单独的接口名、`VpnTransportInfo`、`vpn_management` 预配置项和未连接的 `VpnService` 记录只作为元数据。排除 `tunl0`、`ip_vti0`、`ip6_vti0` 等内核回退隧道、裸 `tun` 以及 `ccmni*`/`pdp*`/`clat*`/`v4-*`/`v6-*` 等普通数据接口；新增相应回归测试。
 - **v1.5.0**（2026-12-26）：将 DNS 拦截核心从 AdBlock Pro `abp-dns` 切换为 AdGuard `dnsproxy`（DNS 服务端/监听/请求处理，Apache-2.0）与 `urlfilter`（规则匹配，GPL-3.0-only；dnsproxy v0.87.1 / urlfilter v0.23.4），保留原 AdBlock Pro upstream 组件以维持 `SO_MARK`、多上游与响应缓存。保留原有行为：Hosts 域名的 `||domain^` 拦截与 `@@||domain^` 放行及白名单优先、A/AAAA 返回 `0.0.0.0`/`::`、HTTPS/SVCB 等类型空 NOERROR、CNAME 链拦截、`ipv4only.arpa` NAT64 探测绕过过滤、`noad-selftest.invalid` 不计入统计/日志、IPv6 监听不可用时自动回退 IPv4、规则命中日志与统计。Go 最低版本提升到 1.27.4，更新 vendor 与第三方许可声明；行为与配置格式不变。
 - **v1.4.0**（2026-12-26）：修复未启用 VPN 时仍显示“VPN 避让”的问题。VPN 检测现在只把实际活动的 VPN 接口、或 `dumpsys connectivity` 中活动的 VPN 网络 / `VpnTransportInfo` 证据视为运行中；`vpn_management` 中的预配置条目、仅安装的 VPN 应用和未连接的 `VpnService` 服务记录只用于补充包名等元数据，不再触发暂停。无 VPN 时首页显示“未检测到 VPN / 加速器”，检测到 VPN 但暂停尚未生效时显示“检测到 VPN / 加速器 · 等待暂停生效”。新增内置国内常用非广告域名放行清单（`module/config/allowlist-cn.txt`，129 条显式域名），首次升级到 v1.4.0 时在初始化阶段一次性合并到 `allowlist.txt`；保留用户已有条目、不重复追加，之后可在 App“规则 → Hosts 规则管理”中编辑。清单覆盖运营商一键登录、微信 / QQ / 支付、支付宝 / 淘宝、京东、美团 / 大众点评 / 拼多多、百度 / 贴吧 / 高德 / 银联 / 12306、字节跳动必要功能、推送通道及 B 站 / 微博 / 知乎 / 快手 API 等常用功能域名；不放行会连带广告的 IP、账户、广告平台、统计 SDK 域名（如 `dig.bdurl.net`、`tnc0-*`、`mon.*`），也不整域放行 `qq.com`、`12306.cn`、`95516.com` 等包含广告子域的根域。
 - **v1.3.1**（2026-12-25）：修复在部分 iptables-legacy 设备上，防火墙清理把本来就不存在的 NoAd 跳转目标误判为错误、导致首页显示“部分防护异常”的问题。清理现在会识别 `Couldn't find target` 等缺失规则提示，继续正常应用防护，并补充旧版 iptables 错误文案的回归测试。
