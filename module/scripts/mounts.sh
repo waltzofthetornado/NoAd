@@ -13,9 +13,10 @@ umask 077
 
 log() { echo "mounts: $*"; }
 
-cfg_get() {
-  [ -f "$CFG" ] || return 0
-  sed -n "s/^$1=//p" "$CFG" 2>/dev/null | tail -n 1
+# Read both settings in one pass. Missing/invalid settings default to clean.
+hosts_enabled() {
+  [ -r "$CFG" ] || return 1
+  awk '/^enabled=/ {e=($0=="enabled=1")} /^hosts_enabled=/ {h=($0=="hosts_enabled=1")} END {exit !(e && h)}' "$CFG"
 }
 
 devino() {
@@ -80,32 +81,50 @@ user_ca_cleanup() {
   return 0
 }
 
-# Do not stack a new bind over another NoAd file: shared mount propagation
-# can otherwise redirect writes to the source. Leave foreign mounts alone.
+# Shared by normal binds, Zygote mirrors and uninstall. Never peel a stack.
+hosts_mount_kind() {
+  awk -v t="$1" -v d="$DATA" '
+    $5==t {
+      n++
+      root=$4
+      # rename leaves a mounted inode with this exact Android suffix.
+      sub("//deleted$", "", root)
+      if (root==d"/hosts" || root==d"/hosts.clean" ||
+          root=="/adb/noad/hosts" || root=="/adb/noad/hosts.clean") own++
+    }
+    END {
+      if (!NR) exit 1
+      if (!n) print "none"
+      else if (n>1) print "stack"
+      else print own ? "own" : "foreign"
+    }
+  ' /proc/self/mountinfo
+}
+
+# detach_hosts TARGET switch|cleanup
+# During uninstall, an unrelated single mount needs no intervention.
+detach_hosts() {
+  kind="$(hosts_mount_kind "$1")" || { log "无法读取 Hosts 挂载信息"; return 1; }
+  case "$kind" in
+    none) return 0 ;;
+    own) umount "$1" 2>/dev/null || { log "无法卸载 NoAd 旧挂载"; return 1; } ;;
+    foreign) [ "$2" = cleanup ] && return 0
+      log "检测到其他 Hosts 挂载，已保留。请检查其他 Hosts 模块。"; return 1 ;;
+    *) log "检测到多层或未知 Hosts 挂载，已保留。请重启后检查。"; return 1 ;;
+  esac
+}
+
 switch_hosts() {
   src="$1"; dst="$2"
   srcid="$(devino "$src")"; dstid="$(devino "$dst")"
   [ -n "$srcid" ] && [ -n "$dstid" ] || return 1
   [ "$srcid" != "$dstid" ] || return 0
-  kind="$(awk -v t="$dst" -v d="$DATA" '
-    $5==t {
-      n++
-      # A replaced bind source remains mounted under the old inode.
-      # Strip only the exact terminal kernel marker before the allowlist.
-      root=$4
-      sub("//deleted$", "", root)
-      if (root==d"/hosts" || root==d"/hosts.clean" ||
-          root=="/adb/noad/hosts" || root=="/adb/noad/hosts.clean") own++
-    }
-    END {if (!n) print "none"; else if (n==1 && own==1) print "own"; else print "conflict"}
-  ' /proc/self/mountinfo)" || return 1
-  case "$kind" in
-    own) umount "$dst" 2>/dev/null || { log "cannot detach previous NoAd bind"; return 1; } ;;
-    none) ;;
-    *) log "检测到外部或多层 Hosts 挂载，已保留原挂载。请检查其他 Hosts 模块。"; return 1 ;;
-  esac
-  mount --bind "$src" "$dst" 2>/dev/null || mount -o bind "$src" "$dst" || return 1
-  [ "$(devino "$dst")" = "$srcid" ]
+  detach_hosts "$dst" switch || return 1
+  if ! mount --bind "$src" "$dst" 2>/dev/null && ! mount -o bind "$src" "$dst"; then
+    log "绑定 Hosts 失败，请查看挂载日志"
+    return 1
+  fi
+  [ "$(devino "$dst")" = "$srcid" ] || { log "Hosts 挂载校验失败，请重新应用规则"; return 1; }
 }
 
 apply_hosts() {
@@ -125,7 +144,7 @@ apply_hosts() {
   if [ -f "$HOSTS_NEUTRAL_FLAG" ]; then
     SRC="$CLEAN_HOSTS"
     log "hosts neutral override active"
-  elif [ "$(cfg_get enabled)" = "1" ] && [ "$(cfg_get hosts_enabled)" = "1" ]; then
+  elif hosts_enabled; then
     SRC="$DATA_HOSTS"
   else
     SRC="$CLEAN_HOSTS"
@@ -164,10 +183,11 @@ propagate_to_zygote() {
   target="$1"; work="$2"
   command -v pidof >/dev/null 2>&1 || return 0
   command -v nsenter >/dev/null 2>&1 || return 0
+  work_id="$(devino "$work")" || return 1
   for zp in $(pidof zygote zygote64 2>/dev/null); do
     [ -n "$zp" ] || continue
     zino="$(nsenter -t "$zp" -m -- stat -c '%d:%i' "$target" 2>/dev/null)"
-    if [ -n "$zino" ] && [ "$zino" != "$(devino "$work")" ]; then
+    if [ -n "$zino" ] && [ "$zino" != "$work_id" ]; then
       nsenter -t "$zp" -m -- sh "$0" mirror "${work##*/}" || return 1
     fi
   done
@@ -201,12 +221,7 @@ cleanup_mounts() {
   cleanup_legacy_ca
   TARGET=/system/etc/hosts
   [ -e "$TARGET" ] || TARGET=/etc/hosts
-  for src in "$DATA/hosts" "$DATA/hosts.clean"; do
-    if [ -f "$src" ] && [ "$(devino "$src")" = "$(devino "$TARGET")" ]; then
-      umount -l "$TARGET" 2>/dev/null
-      break
-    fi
-  done
+  detach_hosts "$TARGET" cleanup
 }
 
 case "$1" in
@@ -216,17 +231,14 @@ case "$1" in
     [ -e "$TARGET" ] || TARGET=/etc/hosts
     switch_hosts "$DATA/$2" "$TARGET" || exit 1
     ;;
-  boot)
-    apply_hosts || exit 1
-    ;;
-  apply-hosts)
+  boot|apply-hosts)
     apply_hosts || exit 1
     ;;
   legacy-ca-cleanup)
     cleanup_legacy_ca || exit 1
     ;;
   cleanup)
-    cleanup_mounts
+    cleanup_mounts || exit 1
     ;;
   *)
     echo "usage: mounts.sh boot|apply-hosts|legacy-ca-cleanup|cleanup" >&2

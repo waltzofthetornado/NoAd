@@ -60,12 +60,16 @@ copy_if_missing "$MODDIR/config/allowlist.txt" "$DATA/allowlist.txt"
 copy_if_missing "$MODDIR/config/cleanup-skip.txt" "$DATA/cleanup-skip.txt"
 # Never overwrite an aliased bind source. A reboot clears legacy mounts.
 for source in "$DATA/hosts" "$DATA/hosts.clean"; do
-  if [ -L "$source" ] || [ -d "$source" ] || [ ! -r /proc/self/mountinfo ] ||
-     awk -v path="$source" '$5==path {seen=1} END {exit !seen}' /proc/self/mountinfo; then
-    echo "init-data: unsafe hosts source: $source; reboot required" >&2
+  if [ -L "$source" ] || { [ -e "$source" ] && [ ! -f "$source" ]; }; then
+    echo "init-data: unsafe hosts source: $source" >&2
     exit 1
   fi
 done
+# Read mountinfo once. A failed read must not be mistaken for a safe source.
+if ! awk -v d="$DATA" '$5==d"/hosts" || $5==d"/hosts.clean" {bad=1} END {exit (!NR || bad)}' /proc/self/mountinfo; then
+  echo "init-data: unsafe or unreadable hosts mount state; reboot required" >&2
+  exit 1
+fi
 # hosts.clean is generated, not user configuration. Replace, never truncate.
 if [ "$DATA/hosts" -ef "$DATA/hosts.clean" ]; then
   echo "init-data: refusing to modify aliased hosts files" >&2
