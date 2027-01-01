@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     private StatusModel status;
     private String loadError;
     private boolean loadingStatus;
+    private boolean refreshPending, pendingUnlock;
     private boolean actionBusy;
     private boolean hasResumed;
     private Dialog activeProgress;
@@ -76,8 +77,15 @@ public class MainActivity extends Activity {
             currentTab = saved == TAB_LOGS ? TAB_MORE : clampTab(saved);
         }
         int requestedTab = getIntent().getIntExtra(EXTRA_SELECTED_TAB, -1);
-        if (requestedTab >= 0 && requestedTab != TAB_LOGS && requestedTab < TAB_COUNT) {
+        if (savedInstanceState == null && requestedTab >= 0 && requestedTab != TAB_LOGS && requestedTab < TAB_COUNT) {
             currentTab = requestedTab;
+        }
+        if (savedInstanceState != null) {
+            int[] savedY = savedInstanceState.getIntArray("tab_scroll");
+            if (savedY != null && savedY.length == TAB_COUNT) {
+                System.arraycopy(savedY, 0, tabScrollY, 0, TAB_COUNT);
+                pendingScrollY = tabScrollY[currentTab];
+            }
         }
         Ui.applySystemBars(this);
         AppLog.i("ui", "MainActivity 已创建");
@@ -116,6 +124,8 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onSaveInstanceState(Bundle outState) {
+        tabScrollY[currentTab] = scrollView.getScrollY();
+        outState.putIntArray("tab_scroll", tabScrollY);
         outState.putInt(STATE_SELECTED_TAB, currentTab);
         super.onSaveInstanceState(outState);
     }
@@ -159,6 +169,10 @@ public class MainActivity extends Activity {
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(Ui.dp(this, 16), Ui.dp(this, 2), Ui.dp(this, 16), Ui.dp(this, 30));
+        scrollView.addOnLayoutChangeListener((view, left, top, right, bottom, ol, ot, or, ob) -> {
+            int side = Math.max(Ui.dp(this, 16), (right - left - Ui.dp(this, 640)) / 2);
+            if (content.getPaddingLeft() != side) content.setPadding(side, content.getPaddingTop(), side, content.getPaddingBottom());
+        });
         scrollView.addView(content, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(scrollView, new LinearLayout.LayoutParams(
@@ -186,7 +200,8 @@ public class MainActivity extends Activity {
     private void reloadStatus(final boolean unlockAfter) {
         if (isFinishing() || isDestroyed()) return;
         if (loadingStatus) {
-            handler.postDelayed(() -> reloadStatus(unlockAfter), 400);
+            refreshPending = true;
+            pendingUnlock |= unlockAfter;
             return;
         }
         loadingStatus = true;
@@ -194,6 +209,12 @@ public class MainActivity extends Activity {
         NoadModule.fetchStatus((json, error) -> {
             if (isFinishing() || isDestroyed()) return;
             loadingStatus = false;
+            if (refreshPending) {
+                boolean unlock = unlockAfter || pendingUnlock;
+                refreshPending = pendingUnlock = false;
+                reloadStatus(unlock);
+                return;
+            }
             if (unlockAfter) actionBusy = false;
             if (json != null) {
                 status = StatusModel.parse(json);
@@ -220,7 +241,7 @@ public class MainActivity extends Activity {
             navigationBar.setSelectedIndex(currentTab);
         }
         int scrollY = pendingScrollY != null ? pendingScrollY : scrollView.getScrollY();
-        pendingScrollY = null;
+        if (status != null) pendingScrollY = null;
         content.removeAllViews();
         boolean available = !loadingStatus && !actionBusy;
         refreshButton.setAlpha(available ? 1f : 0.3f);
@@ -348,7 +369,8 @@ public class MainActivity extends Activity {
 
     private void addHero() {
         boolean enabled = status.config.enabled;
-        boolean active = enabled && status.moduleFound && status.daemonRunning;
+        ProtectionSummary state = ProtectionSummary.from(status);
+        boolean active = state.filtering && !state.attention;
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setBackground(Ui.gradient(this,
@@ -369,7 +391,7 @@ public class MainActivity extends Activity {
         badge.setBackground(Ui.rounded(this,
                 Ui.color(this, active ? R.color.hero_badge : R.color.hero_off_badge), 23));
         badge.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
-        ImageView shield = Ui.iconView(this, R.drawable.ic_shield,
+        ImageView shield = Ui.iconView(this, state.attention ? R.drawable.ic_warning : R.drawable.ic_shield,
                 Ui.color(this, active ? R.color.hero_icon : R.color.hero_off_icon), 24);
         badge.addView(shield, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -382,17 +404,10 @@ public class MainActivity extends Activity {
         tlp.leftMargin = Ui.dp(this, 14);
         titles.setLayoutParams(tlp);
 
-        TextView title = Ui.text(this, active ? "保护已开启" : "保护已暂停", 22f,
+        TextView title = Ui.text(this, state.title, 21f,
                 active ? R.color.hero_on : R.color.hero_off_on, Ui.semibold(this));
         titles.addView(title);
-        String heroSub;
-        if (!status.moduleFound) heroSub = "NoAd 模块不可用";
-        else if (!status.daemonRunning) heroSub = "后台服务未运行";
-        else if (!enabled) heroSub = "所有广告过滤已暂停";
-        else if (status.runtime.vpnPaused) heroSub = "VPN / 加速器运行中，透明过滤已暂停";
-        else if (!status.runtimeErrors().isEmpty()) heroSub = "部分防护异常，请查看下方提示";
-        else heroSub = "正在过滤广告与追踪器";
-        TextView sub = Ui.text(this, heroSub, 13f,
+        TextView sub = Ui.text(this, state.detail, 13f,
                 active ? R.color.hero_sub : R.color.hero_off_sub, Ui.regular(this));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -410,39 +425,50 @@ public class MainActivity extends Activity {
         top.addView(master);
         hero.addView(top);
 
-        TextView summary = Ui.text(this, heroSummary(), 13f,
-                active ? R.color.hero_sub : R.color.hero_off_sub, Ui.regular(this));
-        summary.setMaxLines(2);
-        summary.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams smlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        smlp.topMargin = Ui.dp(this, 16);
-        summary.setLayoutParams(smlp);
-        hero.addView(summary);
-
+        LinearLayout metrics = new LinearLayout(this);
+        metrics.setGravity(Gravity.CENTER_VERTICAL);
+        metrics.setPadding(0, Ui.dp(this, 18), 0, 0);
+        long queries = status.stats.dnsQueries, blocked = status.stats.dnsBlocked;
+        String rate = queries > 0 && blocked <= queries
+                ? String.format(Locale.getDefault(), "%.1f%%", blocked * 100.0 / queries) : "—";
+        addMetric(metrics, "今日查询", number(queries), active);
+        addMetric(metrics, "今日拦截", number(blocked), active);
+        addMetric(metrics, "拦截率", rate, active);
+        hero.addView(metrics);
         content.addView(hero);
     }
 
-    private String heroSummary() {
-        if (!status.moduleFound) return "请通过 Magisk 安装并重启设备";
-        if (!status.daemonRunning) return "请重启设备以启动后台服务";
-        if (!status.config.enabled) return "配置已保留，开启后自动恢复";
-        return "已加载 " + number(status.hosts.count) + " 个域名 · " + status.activeFeatureCount() + " 项防护";
+    private void addMetric(LinearLayout row, String label, String value, boolean active) {
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView count = Ui.text(this, value, 18f, active ? R.color.hero_on : R.color.hero_off_on, Ui.semibold(this));
+        count.setMaxLines(1);
+        count.setAutoSizeTextTypeUniformWithConfiguration(10, 18, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        cell.addView(count, new LinearLayout.LayoutParams(-1, Ui.dp(this, 32)));
+        count.setGravity(Gravity.CENTER);
+        cell.addView(Ui.text(this, label, 12f, active ? R.color.hero_sub : R.color.hero_off_sub, Ui.regular(this)));
+        cell.setContentDescription(label + " " + value);
+        row.addView(cell, new LinearLayout.LayoutParams(0, -2, 1f));
     }
 
     private void addWarnings() {
         if (!status.moduleFound) {
             addWarningCard("未检测到 NoAd 模块",
-                    "请确认已在 Magisk 中安装 NoAd 模块并重启。若刚安装，请先重启设备后再打开本应用。");
+                    "请确认已在模块管理器中安装 NoAd 模块并重启。若刚安装，请先重启设备后再打开本应用。");
             return;
         }
         if (!status.daemonRunning) {
             addWarningCard("后台服务未运行",
-                    "NoAd 需要开机服务来应用 hosts/DNS 过滤与定时清理。请重启设备；如果问题持续，请在 Magisk 中确认模块已启用。");
+                    "NoAd 需要开机服务来应用 hosts/DNS 过滤与定时清理。请重启设备；如果问题持续，请在模块管理器中确认模块已启用。");
         }
         String errors = status.runtimeErrors();
         if (!errors.isEmpty()) {
-            addWarningCard("部分防护异常", errors);
+            String title = !status.runtime.hostsError.isEmpty() ? "Hosts 挂载异常"
+                    : !status.runtime.appExcludeError.isEmpty() ? "应用排除异常"
+                    : !status.runtime.firewallError.isEmpty() ? "DNS 重定向异常"
+                    : !status.runtime.dnsError.isEmpty() ? "DNS 解析异常" : "清理异常";
+            addWarningCard(title, ProtectionSummary.advice(status));
         }
     }
 
@@ -480,6 +506,25 @@ public class MainActivity extends Activity {
         blp.topMargin = Ui.dp(this, 8);
         body.setLayoutParams(blp);
         card.addView(body);
+        LinearLayout actions = new LinearLayout(this);
+        TextView retry = Ui.textButton(this, "重新检查", v -> reloadStatus(false));
+        retry.setEnabled(!actionBusy && !loadingStatus);
+        retry.setTextColor(Ui.color(this, R.color.on_error_container));
+        actions.addView(retry);
+        String details = status.runtimeErrors();
+        if (!details.isEmpty()) {
+            TextView more = Ui.textButton(this, "错误详情", v ->
+                    MaterialDialog.showAlert(this, "后台原始信息", details, "关闭", null));
+            more.setTextColor(Ui.color(this, R.color.on_error_container));
+            actions.addView(more);
+        }
+        if (status.moduleFound) {
+            TextView logs = Ui.textButton(this, "日志", v -> startActivity(new Intent(this, LogsActivity.class)
+                    .putExtra(LogsActivity.OPEN_APP_LOG, true)));
+            logs.setTextColor(Ui.color(this, R.color.on_error_container));
+            actions.addView(logs);
+        }
+        card.addView(actions);
         content.addView(card);
     }
 
@@ -504,6 +549,10 @@ public class MainActivity extends Activity {
         String hostsSub;
         if (!status.config.hostsEnabled) hostsSub = "已关闭";
         else if (!status.config.enabled) hostsSub = "已配置 · 全局保护已暂停";
+        else if (!status.moduleFound || !status.daemonRunning) hostsSub = "等待后台服务";
+        else if (!status.runtime.hostsError.isEmpty()) hostsSub = "挂载异常 · 规则可能未生效";
+        else if (status.runtime.vpnPaused) hostsSub = "VPN 运行中 · 已暂停";
+        else if (status.appExcludeCount > 0 || status.runtime.appExcludePaused) hostsSub = "已排除应用 · 全局 Hosts 暂停";
         else if (status.hosts.count == 0) hostsSub = "规则尚未加载";
         else hostsSub = "已加载 " + number(status.hosts.count) + " 条 · 更新于 " + relativeTime(status.hosts.lastUpdateUnix);
         addRow(hostsCard, Ui.row(this, R.drawable.ic_shield, R.color.orange, "Hosts 规则", hostsSub,

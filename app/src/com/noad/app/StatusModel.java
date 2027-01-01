@@ -168,13 +168,6 @@ final class StatusModel {
         return s;
     }
 
-    int activeFeatureCount() {
-        int n = 0;
-        if (config.hostsEnabled) n++;
-        if (config.dnsEnabled) n++;
-        if (config.cleanupEnabled) n++;
-        return n;
-    }
 
     String runtimeErrors() {
         StringBuilder sb = new StringBuilder();

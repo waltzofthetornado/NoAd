@@ -485,13 +485,7 @@ public class StatsNotificationService extends Service {
      */
     static String protectionState(StatusModel status) {
         if (status == null) return "正在读取状态";
-        if (!status.ok || !status.moduleFound) return "模块不可用";
-        if (!status.daemonRunning) return "后台服务未运行";
-        if (!status.config.enabled) return "保护已暂停";
-        if (!status.config.hostsEnabled && !status.config.dnsEnabled) return "过滤规则未启用";
-        if (status.runtime.vpnPaused) return "VPN 暂停过滤";
-        if (!status.runtimeErrors().isEmpty()) return "部分防护异常";
-        return "防护中";
+        return ProtectionSummary.from(status).title;
     }
 
     private static String formatNumber(long value) {

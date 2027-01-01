@@ -83,6 +83,9 @@ public class LogsActivity extends Activity {
     private TextView quickBlockButton;
     private Dialog quickProgress;
     private boolean ruleSaving;
+    static final String OPEN_APP_LOG = "open_app_log";
+    private final Runnable pendingSearch = this::applySearch;
+    private String[] lines, foldedLines;
     private String rawLog = "";
     private String emptyLogText = "";
 
@@ -92,11 +95,12 @@ public class LogsActivity extends Activity {
         Ui.applySystemBars(this);
         AppLog.i("logs", "打开运行日志");
         buildUi();
-        selectTab(0, true);
+        selectTab(getIntent().getBooleanExtra(OPEN_APP_LOG, false) ? 2 : 0, true);
     }
 
     @Override
     protected void onDestroy() {
+        searchInput.removeCallbacks(pendingSearch);
         dismissQuickProgress();
         super.onDestroy();
     }
@@ -228,7 +232,10 @@ public class LogsActivity extends Activity {
 
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
-                applySearch();
+                searchInput.removeCallbacks(pendingSearch);
+                if (copyButton != null) copyButton.setEnabled(false);
+                if (searchInput.length() == 0) applySearch();
+                else searchInput.postDelayed(pendingSearch, 180);
             }
 
             @Override
@@ -361,7 +368,7 @@ public class LogsActivity extends Activity {
         fileLabel.setText(tab.title + (tab.file == null ? " · 汇总" : " · " + tab.file));
         copyButton.setEnabled(false);
         copyButton.setAlpha(0.35f);
-        logView.setText("正在读取…");
+        showContent("", "正在读取…");
         if (tab.file == null) {
             loadApplicationBundle(token);
             return;
@@ -724,6 +731,8 @@ public class LogsActivity extends Activity {
     }
 
     private void showContent(String content, String emptyText) {
+        searchInput.removeCallbacks(pendingSearch);
+        lines = foldedLines = null;
         rawLog = content == null ? "" : content.trim();
         emptyLogText = emptyText == null ? "" : emptyText;
         applySearch();
@@ -749,11 +758,16 @@ public class LogsActivity extends Activity {
             display = rawLog;
             searchCount.setText("");
         } else {
-            String[] lines = rawLog.split("\n", -1);
+            if (lines == null) {
+                lines = rawLog.split("\n", -1);
+                foldedLines = new String[lines.length];
+                for (int i = 0; i < lines.length; i++) foldedLines[i] = lines[i].toLowerCase(Locale.ROOT);
+            }
             StringBuilder matched = new StringBuilder();
             int count = 0;
-            for (String line : lines) {
-                if (line.toLowerCase(Locale.ROOT).contains(lower)) {
+            for (int i = 0; i < lines.length; i++) {
+                if (foldedLines[i].contains(lower)) {
+                    String line = lines[i];
                     if (count > 0) matched.append('\n');
                     matched.append(line);
                     count++;
@@ -762,7 +776,7 @@ public class LogsActivity extends Activity {
             searchCount.setText("匹配 " + count + " 行");
             if (count == 0) {
                 logView.setText("没有匹配的日志行。");
-                copyButton.setEnabled(false);
+                if (copyButton != null) copyButton.setEnabled(false);
                 copyButton.setAlpha(0.35f);
                 logScroll.post(() -> logScroll.scrollTo(0, 0));
                 return;
