@@ -94,6 +94,12 @@ type Config struct {
 }
 
 // Client is a concurrency-safe DNS upstream client.
+type inFlight struct {
+	done chan struct{}
+	resp *dns.Msg
+	err  error
+}
+
 type Client struct {
 	mode      Mode
 	servers   []*endpoint
@@ -125,6 +131,8 @@ type Client struct {
 	failures      int
 	cooldownUntil time.Time
 	closeOnce     sync.Once
+	flightMu      sync.Mutex
+	flights       map[cacheKey]*inFlight
 }
 
 // ErrClosed is returned after Close.
@@ -190,6 +198,7 @@ func New(cfg Config) (*Client, error) {
 		grace:      grace,
 		refreshing: make(map[cacheKey]struct{}),
 		refreshQ:   make(chan *dns.Msg, refreshQueueSize),
+		flights:    make(map[cacheKey]*inFlight),
 	}
 	c.bgCtx, c.bgCancel = context.WithCancel(context.Background())
 	if needsBootstrap(cfg.Servers, cfg.Fallback) {
@@ -278,18 +287,41 @@ func (c *Client) Exchange(ctx context.Context, req *dns.Msg) (*dns.Msg, error) {
 		}
 	}
 
+	key := keyFromQuestion(req.Question[0])
+	c.flightMu.Lock()
+	if current, ok := c.flights[key]; ok {
+		c.flightMu.Unlock()
+		select {
+		case <-current.done:
+			if current.resp == nil {
+				return nil, current.err
+			}
+			resp := current.resp.Copy()
+			resp.Id = req.Id
+			return resp, current.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	current := &inFlight{done: make(chan struct{})}
+	c.flights[key] = current
+	c.flightMu.Unlock()
+
 	resp, err := c.query(ctx, req)
 	if err != nil {
-		// Foreground failures are the same offline signal as a failed
-		// refresh: they must be able to trip the breaker too.
 		c.recordFailure()
-		return nil, err
+	} else {
+		c.recordSuccess()
+		if c.cache != nil {
+			c.cache.Put(req.Question[0], resp)
+		}
 	}
-	c.recordSuccess()
-	if c.cache != nil {
-		c.cache.Put(req.Question[0], resp)
-	}
-	return resp, nil
+	current.resp, current.err = resp, err
+	c.flightMu.Lock()
+	delete(c.flights, key)
+	close(current.done)
+	c.flightMu.Unlock()
+	return resp, err
 }
 
 // ExchangePlain resolves req through plaintext UDP/TCP endpoints only and
