@@ -21,7 +21,7 @@ DATA="${NOAD_DATA_DIR:-/data/adb/noad}"
 # Validate staging before touching any live state.
 [ -n "${MODPATH:-}" ] || abort "! 缺少安装暂存路径"
 grep -qx 'id=noad' "$MODDIR/module.prop" || abort "! 模块标识无效"
-for part in service.sh post-fs-data.sh uninstall.sh scripts/abi.sh scripts/init-data.sh scripts/mounts.sh scripts/install-apk.sh scripts/noad-ctl.sh config/default.conf config/hosts.base config/hosts.clean app/NoAd.apk app/versionCode; do
+for part in service.sh post-fs-data.sh uninstall.sh scripts/abi.sh scripts/init-data.sh scripts/mounts.sh scripts/install-apk.sh scripts/noad-ctl.sh config/default.conf config/hosts.base config/hosts.clean app/NoAd.apk app/sha256 app/versionCode; do
   [ -s "$MODDIR/$part" ] || abort "! 安装包缺少 $part"
 done
 
@@ -61,5 +61,6 @@ chmod 0755 "$MODDIR/bin/$ABI/noad" "$MODDIR/scripts/"*.sh "$MODDIR"/*.sh 2>/dev/
 # Never rebuild rules against a live bind mount or copy staged scripts into
 # the running daemon. The boot hooks initialize the committed module instead.
 rm -f /data/adb/noad.uninstall || abort "! 无法清除旧卸载标志"
+ui_print "! 签名已变更：重启后将自动卸载已知旧版及预览版，清除其私有数据和 API Key。请先备份。"
 ui_print "- 暂存文件验证通过。请完整重启，启动时再初始化规则并检查设置应用。"
 ui_print "- 若重启后仍未显示 NoAd，请保留管理器安装日志。"

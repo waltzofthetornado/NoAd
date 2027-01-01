@@ -24,16 +24,33 @@ if NOAD_DATA_DIR="$t/alias" sh "$MODPATH/scripts/init-data.sh" "$MODPATH"; then 
 rm "$t/data/hosts.clean"; ln -s "$t/data/hosts" "$t/data/hosts.clean"
 if sh "$MODPATH/scripts/init-data.sh" "$MODPATH"; then exit 1; fi
 echo 'PASS: incomplete package and unsafe link rejected'
-printf '#!/bin/sh\n[ "$2" = com.noad.preview ] && echo versionCode=155\n' > "$t/mock/dumpsys"
-printf '#!/bin/sh\necho called > "$NOAD_DATA_DIR/pm"\n' > "$t/mock/pm"
+# Mock owner package state, including the installed bytes used for identity checks.
+export MOCK="$t/packages"; mkdir -p "$MOCK/app"; echo legacy > "$MOCK/app/base.apk"; echo preview > "$MOCK/preview.apk"
+sed -i "s|/data/app/|$MOCK/|g;s|^OLD=.*|OLD=$(sha256sum "$MOCK/app/base.apk" | cut -d' ' -f1)|;s|^RC=.*|RC=$(sha256sum "$MOCK/preview.apk" | cut -d' ' -f1)|" "$MODPATH/scripts/install-apk.sh"
+cat > "$t/mock/pm" <<'PM'
+#!/bin/sh
+case "$1" in
+ path) file="$MOCK/app/base.apk"; [ "$4" = com.noad.preview ] && file="$MOCK/preview.apk"; [ ! -s "$file" ] || echo "package:$file";;
+ list) echo 'UserInfo{0:Owner:13}';;
+ install) cat > "$MOCK/new"; if [ -f "$MOCK/app/base.apk" ]; then echo INSTALL_FAILED_UPDATE_INCOMPATIBLE; exit 1; fi
+ if [ -e "$MOCK/fail" ] && ! grep -qx legacy "$MOCK/new"; then exit 1; fi
+ cp "$MOCK/new" "$MOCK/app/base.apk";;
+ uninstall) [ "$2 $3" = '--user 0' ] || exit 1; echo "$4" >> "$MOCK/removed"; case "$4" in com.noad.app) rm "$MOCK/app/base.apk";; com.noad.preview) rm "$MOCK/preview.apk";; *) exit 1;; esac;;
+esac
+PM
+printf '#!/bin/sh\necho versionCode=155\n' > "$t/mock/dumpsys"
+printf '#!/bin/sh\necho 1\n' > "$t/mock/getprop"
 chmod +x "$t/mock/"*
-PATH="$t/mock:$PATH" sh "$MODPATH/scripts/install-apk.sh" "$MODPATH"
-[ ! -e "$t/data/pm" ]; grep -q 'already current' "$t/data/log/apk-install.log"
-echo 'PASS: matching APK not reinstalled'
-printf '#!/bin/sh\n[ "$2" = com.noad.app ] && echo versionCode=999\n' > "$t/mock/dumpsys"
-PATH="$t/mock:$PATH" sh "$MODPATH/scripts/install-apk.sh" "$MODPATH"
-grep -qx called "$t/data/pm"
-echo 'PASS: old package does not prevent installing new app'
+migrate(){ PATH="$t/mock:$PATH" sh "$MODPATH/scripts/install-apk.sh" "$MODPATH"; }
+echo unknown > "$MOCK/app/base.apk"; if migrate; then exit 1; fi
+[ ! -e "$MOCK/removed" ]; echo legacy > "$MOCK/app/base.apk"; touch "$MOCK/fail"
+if migrate; then exit 1; fi
+grep -qx legacy "$MOCK/app/base.apk"; [ -f "$MOCK/preview.apk" ]
+rm "$MOCK/fail" "$MOCK/removed" "$t/data/state/apk-migration-155"
+migrate; migrate; cmp "$MOCK/app/base.apk" "$MODPATH/app/NoAd.apk"
+[ "$(cat "$MOCK/removed")" = $'com.noad.app\ncom.noad.preview' ]; [ ! -e "$MOCK/preview.apk" ]
+rm "$MOCK/app/base.apk"; migrate; cmp "$MOCK/app/base.apk" "$MODPATH/app/NoAd.apk"
+echo 'PASS: unknown APK preserved, rollback, signing migration, preview cleanup, reboot and fresh installation'
 sed -n '/^hosts_mount_kind() {/,/^apply_hosts() {/p'  module/scripts/mounts.sh | sed '/^apply_hosts() {/d;s|/proc/self/mountinfo|"$t/info"|' > "$t/switch"
 . "$t/switch"
 DATA=/data/adb/noad

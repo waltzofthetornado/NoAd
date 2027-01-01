@@ -1,71 +1,72 @@
 #!/system/bin/sh
-# Install or update the NoAd settings app immediately after a module flash.
-# PackageManager still enforces the signing-key match; this helper skips the
-# install when the installed versionCode is already at least the bundled APK's.
-
+# Boot-time migration: only remove byte-identical known builds for user 0.
+umask 077
 MODDIR="${1:-${MODDIR:-/data/adb/modules/noad}}"
 DATA="${NOAD_DATA_DIR:-/data/adb/noad}"
 export PATH="/data/adb/magisk:/system/bin:/system/xbin:$PATH"
-PACKAGE="com.noad.preview"
+PACKAGE=com.noad.app
+PREVIEW=com.noad.preview
+OLD=09166c371e120d62856863f075923204c6c253cf9136e49aba0ee898cbafe7ed
+RC=0cee8d491bdfb9d0fa77e4d8abaaa9ca562cdb7fa8ead97c342660ab649569f7
 APK="$MODDIR/app/NoAd.apk"
-PROP="$MODDIR/app/versionCode"
 LOG="$DATA/log/apk-install.log"
-
-mkdir -p "$DATA/log" 2>/dev/null
-umask 077
-
-log() {
-  echo "apk-install: $*" >> "$LOG" 2>&1
+mkdir -p "$DATA/log" "$DATA/state" || exit 1
+log() { echo "apk-install: $*" >> "$LOG"; }
+fail() { log "$*"; exit 1; }
+digest() { sha256sum "$1" 2>/dev/null | cut -d ' ' -f1; }
+base() { pm path --user 0 "$1" 2>/dev/null | sed -n '1s/^package://p'; }
+install_file() {
+  pm install --user 0 -r -S "$(wc -c < "$1")" < "$1" >> "$LOG" 2>&1
 }
-
 [ -f /data/adb/noad.uninstall ] && exit 0
-
-if [ ! -s "$APK" ]; then
-  log "bundled APK is missing: $APK"
-  exit 1
+want=$(cat "$MODDIR/app/versionCode") || fail 'missing version'
+case "$want" in ''|*[!0-9]*) fail 'invalid version';; esac
+expected=$(cat "$MODDIR/app/sha256") || fail 'missing checksum'
+[ "${#expected}" = 64 ] && [ -s "$APK" ] && [ "$(digest "$APK")" = "$expected" ] || fail 'invalid bundled APK'
+command -v pm >/dev/null || fail 'pm unavailable'
+if command -v getprop >/dev/null; then
+  n=0
+  while [ "$(getprop sys.boot_completed)" != 1 ]; do
+    [ "$n" -lt 90 ] || fail 'boot timeout'
+    sleep 2; n=$((n+1))
+  done
 fi
-if [ ! -s "$PROP" ]; then
-  log "app/versionCode is missing: $PROP"
-  exit 1
+[ -f /data/adb/noad.uninstall ] && exit 0
+marker="$DATA/state/apk-migration-155"
+old_path=$(base "$PACKAGE")
+have=$(dumpsys package "$PACKAGE" 2>/dev/null | sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' | head -1)
+case "$have" in ''|*[!0-9]*) have=0;; esac
+if [ -n "$old_path" ] && [ "$have" -gt "$want" ]; then log 'newer APK retained'; exit 0; fi
+if [ -n "$old_path" ] && [ "$have" -eq "$want" ] && [ -e "$marker" ]; then log 'already current'; exit 0; fi
+if [ "$(digest "$old_path")" != "$expected" ]; then
+  # Ask PackageManager first. Never uninstall on generic installation failure.
+  if ! result=$(pm install --user 0 -r -S "$(wc -c < "$APK")" < "$APK" 2>&1); then
+    log "$result"
+    case "$result" in *INSTALL_FAILED_UPDATE_INCOMPATIBLE*) ;; *) fail 'old app retained';; esac
+    [ ! -e "$marker" ] || fail 'manual migration required'
+    case "$old_path" in /data/app/*/base.apk) ;; *) fail 'not a regular user app';; esac
+    [ "$(digest "$old_path")" = "$OLD" ] || fail 'unknown signing predecessor retained'
+    # A package still installed in another profile blocks a signing-key change.
+    users=$(pm list users | sed -n 's/.*UserInfo{\([0-9]*\):.*/\1/p')
+    [ "$users" = 0 ] || fail 'multiple or unknown profiles; manual migration required'
+    backup="$DATA/state/noad-151-rollback.apk"
+    cp "$old_path" "$backup" && [ "$(digest "$backup")" = "$OLD" ] || fail 'backup failed'
+    [ "$(base "$PACKAGE")" = "$old_path" ] || fail 'package changed during migration'
+    pm uninstall --user 0 "$PACKAGE" >> "$LOG" 2>&1 || fail 'uninstall failed'
+    if ! install_file "$APK"; then
+      echo failed > "$marker"
+      install_file "$backup" || log 'rollback failed; reinstall manually'
+      fail 'migration failed; APK rollback attempted (not private data)'
+    fi
+  fi
 fi
-
-want="$(cat "$PROP")"
-case "$want" in
-  ''|*[!0-9]*)
-    log "APK versionCode is missing or invalid in $PROP"
-    exit 1
-    ;;
-esac
-
-PM="$(command -v pm 2>/dev/null)"
-if [ -z "$PM" ]; then
-  log "pm is not available yet (APK versionCode=$want)"
-  exit 1
+[ "$(digest "$(base "$PACKAGE")")" = "$expected" ] || fail 'installed APK verification failed'
+if [ ! -e "$marker" ]; then
+  preview_path=$(base "$PREVIEW")
+  if [ "$(digest "$preview_path")" = "$RC" ]; then
+    pm uninstall --user 0 "$PREVIEW" >> "$LOG" 2>&1 || fail 'preview cleanup failed'
+  fi
 fi
-
-dump="$(dumpsys package "$PACKAGE" 2>/dev/null)"
-if [ -z "$dump" ]; then
-  dump="$("$PM" dump "$PACKAGE" 2>/dev/null)"
-fi
-have="$(printf '%s\n' "$dump" | sed -n 's/.*versionCode=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
-case "$have" in
-  ''|*[!0-9]*) have=0 ;;
-esac
-if [ "$have" -ge "$want" ]; then
-  log "already current: installed=$have bundled=$want"
-  exit 0
-fi
-
-log "installing/updating $PACKAGE: installed=$have bundled=$want"
-out="$("$PM" install -r -S "$(wc -c < "$APK")" < "$APK" 2>&1)"
-rc=$?
-if [ -n "$out" ]; then
-  printf '%s\n' "$out" >> "$LOG" 2>&1
-fi
-if [ "$rc" -ne 0 ]; then
-  log "install command failed with exit code $rc"
-  exit 1
-fi
-
-log "install command finished with exit code 0"
-exit 0
+rm -f "$DATA/state/noad-151-rollback.apk"
+echo done > "$marker"
+log 'verified; already current'

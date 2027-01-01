@@ -61,6 +61,7 @@ chmod 0644 "$STAGE"/app/NoAd.apk
 [ -x "$STAGE/bin/x86_64/noad" ]
 [ -s "$STAGE/app/NoAd.apk" ]
 grep -Eq '^[1-9][0-9]*$' "$STAGE/app/versionCode"
+[ "$(sha256sum "$STAGE/app/NoAd.apk" | cut -d " " -f1)" = "$(cat "$STAGE/app/sha256")" ]
 for script in "$STAGE"/*.sh "$STAGE"/scripts/*.sh; do sh -n "$script"; done
 [ -s "$STAGE/config/hosts.base" ]
 [ -s "$STAGE/config/default.conf" ]
