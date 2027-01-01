@@ -1,6 +1,6 @@
 id=noad
 name=NoAd
-version=1.5.5-rc1
+version=1.5.5
 versionCode=155
 author=NoAd
-description=NoAd 后端性能测试版：DNS 规则判定缓存、缓存锁优化、规则文本按需分配。设置应用沿用 1.5.1。
+description=DNS 规则判定缓存与上游并发优化，内置 NoAd 预览（独立包名），支持首页统计和分项诊断。

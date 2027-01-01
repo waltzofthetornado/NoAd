@@ -6,7 +6,7 @@
 MODDIR="${1:-${MODDIR:-/data/adb/modules/noad}}"
 DATA="${NOAD_DATA_DIR:-/data/adb/noad}"
 export PATH="/data/adb/magisk:/system/bin:/system/xbin:$PATH"
-PACKAGE="com.noad.app"
+PACKAGE="com.noad.preview"
 APK="$MODDIR/app/NoAd.apk"
 PROP="$MODDIR/app/versionCode"
 LOG="$DATA/log/apk-install.log"

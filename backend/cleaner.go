@@ -53,6 +53,7 @@ var (
 var builtinSkipPackages = []string{
 	"android",
 	"com.noad.app",
+	"com.noad.preview",
 	"com.android.systemui",
 	"com.android.phone",
 	"com.android.settings",

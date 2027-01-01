@@ -61,18 +61,24 @@ BUILD="$ROOT/build/app"
 rm -rf "$BUILD"
 mkdir -p "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$BUILD/pkg"
 
+# Preserve the application ID of the signed APK bundled since v1.5.5.
+# Stage Java and resources so development sources remain untouched.
+cp -R "$ROOT/app/src" "$ROOT/app/res" "$ROOT/app/AndroidManifest.xml" "$BUILD/"
+sed -i 's/com\.noad\.app/com.noad.preview/g' "$BUILD/AndroidManifest.xml"
+find "$BUILD/src" -name '*.java' -exec sed -i 's/com\.noad\.app/com.noad.preview/g' {} +
+sed -i 's/>NoAd</>NoAd 预览</' "$BUILD/res/values/strings.xml"
 echo "  aapt2 compile"
-"$AAPT2" compile --dir "$ROOT/app/res" -o "$BUILD/res.zip"
+"$AAPT2" compile --dir "$BUILD/res" -o "$BUILD/res.zip"
 echo "  aapt2 link"
 "$AAPT2" link -o "$BUILD/unsigned.apk" -I "$ANDROID_JAR" \
-  --manifest "$ROOT/app/AndroidManifest.xml" --java "$BUILD/gen" \
+  --manifest "$BUILD/AndroidManifest.xml" --java "$BUILD/gen" \
   --min-sdk-version 26 --target-sdk-version 34 \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
   --auto-add-overlay "$BUILD/res.zip"
 
 # --- compile Java ------------------------------------------------------------
 echo "  javac"
-mapfile -t JAVA_FILES < <(find "$ROOT/app/src" "$BUILD/gen" -name '*.java' | sort)
+mapfile -t JAVA_FILES < <(find "$BUILD/src" "$BUILD/gen" -name '*.java' | sort)
 javac -encoding UTF-8 --release 8 -classpath "$ANDROID_JAR" -d "$BUILD/classes" "${JAVA_FILES[@]}"
 
 echo "  d8"
@@ -86,9 +92,10 @@ cp "$BUILD/unsigned.apk" "$BUILD/pkg/NoAd-unsigned.apk"
 cp "$BUILD/dex/classes.dex" "$BUILD/pkg/classes.dex"
 ( cd "$BUILD/pkg" && zip -q -j NoAd-unsigned.apk classes.dex )
 "$ZIPALIGN" -f -p 4 "$BUILD/pkg/NoAd-unsigned.apk" "$BUILD/pkg/NoAd-aligned.apk"
+export KS_PASS KEY_PASS
 java -jar "$APKSIGNER_JAR" sign \
   --ks "$KEYSTORE" --ks-key-alias "$KEY_ALIAS" \
-  --ks-pass "pass:$KS_PASS" --key-pass "pass:$KEY_PASS" \
+  --ks-pass "env:KS_PASS" --key-pass "env:KEY_PASS" \
   --min-sdk-version 26 \
   --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
   --out "$BUILD/pkg/NoAd.apk" "$BUILD/pkg/NoAd-aligned.apk"

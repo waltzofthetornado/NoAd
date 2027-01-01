@@ -24,12 +24,16 @@ if NOAD_DATA_DIR="$t/alias" sh "$MODPATH/scripts/init-data.sh" "$MODPATH"; then 
 rm "$t/data/hosts.clean"; ln -s "$t/data/hosts" "$t/data/hosts.clean"
 if sh "$MODPATH/scripts/init-data.sh" "$MODPATH"; then exit 1; fi
 echo 'PASS: incomplete package and unsafe link rejected'
-printf '#!/bin/sh\necho versionCode=151\n' > "$t/mock/dumpsys"
+printf '#!/bin/sh\n[ "$2" = com.noad.preview ] && echo versionCode=155\n' > "$t/mock/dumpsys"
 printf '#!/bin/sh\necho called > "$NOAD_DATA_DIR/pm"\n' > "$t/mock/pm"
 chmod +x "$t/mock/"*
 PATH="$t/mock:$PATH" sh "$MODPATH/scripts/install-apk.sh" "$MODPATH"
 [ ! -e "$t/data/pm" ]; grep -q 'already current' "$t/data/log/apk-install.log"
 echo 'PASS: matching APK not reinstalled'
+printf '#!/bin/sh\n[ "$2" = com.noad.app ] && echo versionCode=999\n' > "$t/mock/dumpsys"
+PATH="$t/mock:$PATH" sh "$MODPATH/scripts/install-apk.sh" "$MODPATH"
+grep -qx called "$t/data/pm"
+echo 'PASS: old package does not prevent installing new app'
 sed -n '/^hosts_mount_kind() {/,/^apply_hosts() {/p'  module/scripts/mounts.sh | sed '/^apply_hosts() {/d;s|/proc/self/mountinfo|"$t/info"|' > "$t/switch"
 . "$t/switch"
 DATA=/data/adb/noad
