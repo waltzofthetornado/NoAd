@@ -20,6 +20,7 @@
         android:theme="@style/Theme.NoAd"
         android:usesCleartextTraffic="false">
 
+        <activity android:name=".DiagnosticsActivity" android:exported="false" android:parentActivityName=".MainActivity" android:screenOrientation="portrait" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

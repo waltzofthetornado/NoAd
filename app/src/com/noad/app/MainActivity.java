@@ -256,6 +256,7 @@ public class MainActivity extends Activity {
                     break;
                 case TAB_MORE:
                     addWarnings();
+                    addDiagnosticsSection();
                     addStatsSection();
                     addStatsNotificationSection();
                     addAppearance();
@@ -757,6 +758,15 @@ public class MainActivity extends Activity {
         if (status.cleanup.lastCleanupUnix <= 0) return base + " · 尚未清理";
         return base + " · 上次 " + relativeTime(status.cleanup.lastCleanupUnix)
                 + " · 释放 " + bytes(status.cleanup.lastFreedBytes);
+    }
+
+    private void addDiagnosticsSection() {
+        content.addView(Ui.sectionLabel(this, "运行状态"));
+        LinearLayout card = Ui.card(this);
+        addRow(card, Ui.row(this, R.drawable.ic_info, R.color.blue, "运行状态与诊断",
+                "查看模块、Hosts、DNS 和防火墙状态，导出脱敏报告", null, true, canMaintain(),
+                v -> startActivity(new Intent(this, DiagnosticsActivity.class))), true);
+        content.addView(card);
     }
 
     private void addStatsSection() {
