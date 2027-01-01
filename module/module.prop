@@ -1,6 +1,6 @@
 id=noad
 name=NoAd
-version=1.5.3-rc1
+version=1.5.3
 versionCode=153
 author=NoAd
-description=FinaSU 安装修复测试版：延迟初始化、修复 Hosts 切换，沿用 1.5.1 后端与设置应用。
+description=FinaSU 安装修复版：延迟初始化、修复 Hosts 切换，沿用 1.5.1 后端与设置应用。
