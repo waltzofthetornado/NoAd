@@ -218,6 +218,12 @@ func buildHostsLocked(dataDir string, fetch bool) (HostsBuildResult, error) {
 		if missing > 0 {
 			appendLog(dataDir, "hosts.log", "有 %d 个规则集没有可用缓存，其规则将在下次更新时补充", missing)
 		}
+		// Protect against a successful HTTP response that is actually an error
+		// page or a truncated list. Never replace a mature ruleset with a tiny
+		// one without explicit user action.
+		if len(oldRemote) >= 1000 && len(remoteDomains) < len(oldRemote)/20 {
+			return result, fmt.Errorf("规则数量异常下降：旧远程规则 %d，新规则 %d，已保留旧规则", len(oldRemote), len(remoteDomains))
+		}
 		lastUpdate = now.Unix()
 		// hosts.remote remains the merged snapshot for compatibility and tooling,
 		// but the source-cache files are now the source of truth. A successful
