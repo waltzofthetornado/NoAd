@@ -40,3 +40,20 @@ if switch_hosts "$t/src" "$t/dst"; then exit 1; fi
 [ ! -e "$t/ops" ]; echo "1 2 3 /adb/noad/hosts $t/dst" > "$t/info"
 switch_hosts "$t/src" "$t/dst"; switch_hosts "$t/src" "$t/dst"
 [ "$(tr -d '\n' < "$t/ops")" = um ]; echo 'PASS: foreign bind protected; switch idempotent'
+# Android mountinfo appends //deleted when a bind source is replaced by rename.
+for root in /adb/noad/hosts /adb/noad/hosts.clean /data/adb/noad/hosts /data/adb/noad/hosts.clean; do
+  : > "$t/ops"; echo stale > "$t/dst"
+  echo "15942 28 254:40 $root//deleted $t/dst rw shared:57 - f2fs /dev/block/dm-40 rw" > "$t/info"
+  switch_hosts "$t/src" "$t/dst" || { echo "FAIL: $root//deleted"; exit 1; }
+  switch_hosts "$t/src" "$t/dst"
+  [ "$(tr -d '\n' < "$t/ops")" = um ]
+done
+echo 'PASS: replaced NoAd bind refreshed exactly once'
+: > "$t/ops"; echo stale > "$t/dst"
+for root in /adb/other/hosts//deleted /adb/noad/hosts.bak//deleted /adb/noad/hosts//deleted/extra; do
+  echo "1 2 3 $root $t/dst" > "$t/info"
+  if switch_hosts "$t/src" "$t/dst"; then exit 1; fi
+done
+echo "2 3 4 /adb/noad/hosts//deleted $t/dst" >> "$t/info"
+if switch_hosts "$t/src" "$t/dst"; then exit 1; fi
+[ ! -s "$t/ops" ]; echo 'PASS: foreign, near-match and stacked mounts untouched'

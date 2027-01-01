@@ -90,15 +90,19 @@ switch_hosts() {
   kind="$(awk -v t="$dst" -v d="$DATA" '
     $5==t {
       n++
-      if ($4==d"/hosts" || $4==d"/hosts.clean" ||
-          $4=="/adb/noad/hosts" || $4=="/adb/noad/hosts.clean") own++
+      # A replaced bind source remains mounted under the old inode.
+      # Strip only the exact terminal kernel marker before the allowlist.
+      root=$4
+      sub("//deleted$", "", root)
+      if (root==d"/hosts" || root==d"/hosts.clean" ||
+          root=="/adb/noad/hosts" || root=="/adb/noad/hosts.clean") own++
     }
     END {if (!n) print "none"; else if (n==1 && own==1) print "own"; else print "conflict"}
   ' /proc/self/mountinfo)" || return 1
   case "$kind" in
     own) umount "$dst" 2>/dev/null || { log "cannot detach previous NoAd bind"; return 1; } ;;
     none) ;;
-    *) log "foreign or stacked hosts mount: reboot and check for conflicts"; return 1 ;;
+    *) log "检测到外部或多层 Hosts 挂载，已保留原挂载。请检查其他 Hosts 模块。"; return 1 ;;
   esac
   mount --bind "$src" "$dst" 2>/dev/null || mount -o bind "$src" "$dst" || return 1
   [ "$(devino "$dst")" = "$srcid" ]
