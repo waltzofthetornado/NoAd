@@ -51,7 +51,7 @@ trap 'stop_and_reap_child' EXIT
 [ -f "$MARKER" ] && exit 0
 
 mkdir -p "$DATA/log" 2>/dev/null
-sh "$MODDIR/scripts/init-data.sh" "$MODDIR" >> "$DATA/log/init.log" 2>&1
+sh "$MODDIR/scripts/init-data.sh" "$MODDIR" >> "$DATA/log/init.log" 2>&1 || exit 1
 
 if [ -f "$MODDIR/scripts/install-apk.sh" ]; then
   # Fallback for installs made while Android was unavailable (for example from

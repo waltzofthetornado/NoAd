@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Host tests only. No real mount, Android package install or live /data access.
+set -eu
+cd "$(dirname "$0")/.."
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+export NOAD_DATA_DIR="$t/data" MODPATH="$t/module" ARCH=arm64
+mkdir -p "$t/data/state" "$t/mock" "$MODPATH/bin/arm64-v8a"
+cp -r module/{config,scripts,app} module/*.sh module/module.prop "$MODPATH/"
+sed -i "s|/data/adb/noad.uninstall|$t/marker|g" "$MODPATH/customize.sh" "$MODPATH/scripts/install-apk.sh"
+printf '#!/bin/sh\necho build >> "$NOAD_DATA_DIR/runs"\n' > "$MODPATH/bin/arm64-v8a/noad"
+touch "$t/data/state/legacy-ca-cleanup-done" "$t/data/state/allowlist-cn.version"
+echo example.org > "$t/data/allowlist.txt"
+echo bogus > "$t/data/hosts"; cp "$t/data/hosts" "$t/data/hosts.clean"
+( set_perm_recursive(){ :; }; set_perm(){ :; }; . "$MODPATH/customize.sh" )
+[ ! -f "$t/data/runs" ]
+sh "$MODPATH/scripts/init-data.sh" "$MODPATH"
+cmp "$t/data/hosts.clean" module/config/hosts.clean
+grep -qx bogus "$t/data/hosts"; grep -qx example.org "$t/data/allowlist.txt"
+echo 'PASS: staging, clean content recovery and user data'
+rm "$MODPATH/service.sh"
+if sh "$MODPATH/customize.sh" >/dev/null 2>&1; then exit 1; fi
+mkdir -p "$t/alias/state"; touch "$t/alias/hosts"; ln "$t/alias/hosts" "$t/alias/hosts.clean"
+if NOAD_DATA_DIR="$t/alias" sh "$MODPATH/scripts/init-data.sh" "$MODPATH"; then exit 1; fi
+rm "$t/data/hosts.clean"; ln -s "$t/data/hosts" "$t/data/hosts.clean"
+if sh "$MODPATH/scripts/init-data.sh" "$MODPATH"; then exit 1; fi
+echo 'PASS: incomplete package and unsafe link rejected'
+printf '#!/bin/sh\necho versionCode=151\n' > "$t/mock/dumpsys"
+printf '#!/bin/sh\necho called > "$NOAD_DATA_DIR/pm"\n' > "$t/mock/pm"
+chmod +x "$t/mock/"*
+PATH="$t/mock:$PATH" sh "$MODPATH/scripts/install-apk.sh" "$MODPATH"
+[ ! -e "$t/data/pm" ]; grep -q 'already current' "$t/data/log/apk-install.log"
+echo 'PASS: matching APK not reinstalled'
+sed -n '/^switch_hosts() {/,/^}/p' module/scripts/mounts.sh | sed 's|/proc/self/mountinfo|"$t/info"|' > "$t/switch"
+. "$t/switch"
+DATA=/data/adb/noad
+log(){ :; }; devino(){ cat "$1"; }; mount(){ echo m >> "$t/ops"; cat "$2" > "$3"; }; umount(){ echo u >> "$t/ops"; }
+echo src > "$t/src"; echo old > "$t/dst"
+echo '1 2 3 /other/hosts /system/etc/hosts' | sed "s|/system/etc/hosts|$t/dst|" > "$t/info"
+if switch_hosts "$t/src" "$t/dst"; then exit 1; fi
+[ ! -e "$t/ops" ]; echo "1 2 3 /adb/noad/hosts $t/dst" > "$t/info"
+switch_hosts "$t/src" "$t/dst"; switch_hosts "$t/src" "$t/dst"
+[ "$(tr -d '\n' < "$t/ops")" = um ]; echo 'PASS: foreign bind protected; switch idempotent'

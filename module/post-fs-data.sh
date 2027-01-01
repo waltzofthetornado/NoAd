@@ -12,7 +12,7 @@ export NOAD_MODULE_DIR="$MODDIR"
 [ -f /data/adb/noad.uninstall ] && exit 0
 
 mkdir -p "$DATA/log" 2>/dev/null
-sh "$MODDIR/scripts/init-data.sh" "$MODDIR" >> "$DATA/log/init.log" 2>&1
+sh "$MODDIR/scripts/init-data.sh" "$MODDIR" >> "$DATA/log/init.log" 2>&1 || exit 1
 
 MOUNTS="$DATA/scripts/mounts.sh"
 if [ ! -f "$MOUNTS" ]; then

@@ -169,10 +169,7 @@ func (s *DNSServer) startProxy(port int) (*agproxy.Proxy, bool, error) {
 			},
 			UpstreamMode:   agproxy.UpstreamModeLoadBalance,
 			RequestHandler: agproxy.HandlerFunc(s.handleDNS),
-			CacheEnabled:   true,
-			CacheSizeBytes: 4 * 1024 * 1024, // 4MB DNS 响应缓存，提升重复查询性能
-			CacheMinTTL:    60,                // 最小缓存时间 60 秒
-			CacheMaxTTL:    3600,              // 最大缓存时间 1 小时
+			CacheEnabled:   false,
 		})
 		if err != nil {
 			return nil, err
@@ -197,15 +194,12 @@ func (s *DNSServer) startProxy(port int) (*agproxy.Proxy, bool, error) {
 // buildDNSEngine converts NoAd's active block/allow domain sets into AdGuard
 // URL-filter network rules.  Suffix rules preserve NoAd's existing
 // domain-level matching, and @@ allow rules take precedence over block rules.
-// 优化: 预分配更精确的内存大小，减少内存重分配次数
 func buildDNSEngine(hosts *HostSet) (*urlfilter.DNSEngine, error) {
 	lists := make([]filterlist.Interface, 0, 2)
 	if hosts != nil {
 		if len(hosts.Block) > 0 {
 			var b strings.Builder
-			// 优化内存预分配: 平均每个域名约 20 字节（||domain^换行），预留 25% buffer
-			estimatedSize := len(hosts.Block) * 25
-			b.Grow(estimatedSize)
+			b.Grow(len(hosts.Block) * 32)
 			for domain := range hosts.Block {
 				if domain == dnsSelfTestName {
 					continue
@@ -224,9 +218,7 @@ func buildDNSEngine(hosts *HostSet) (*urlfilter.DNSEngine, error) {
 		}
 		if len(hosts.Allow) > 0 {
 			var b strings.Builder
-			// 优化内存预分配: 允许规则包含 @@ 前缀，平均约 22 字节，预留 25% buffer
-			estimatedSize := len(hosts.Allow) * 27
-			b.Grow(estimatedSize)
+			b.Grow(len(hosts.Allow) * 32)
 			for domain := range hosts.Allow {
 				// Never let a user allowlist disable the daemon's deterministic
 				// redirect self-test probe.

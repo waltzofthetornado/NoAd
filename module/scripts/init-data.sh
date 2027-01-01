@@ -58,7 +58,29 @@ copy_if_missing "$MODDIR/config/sources.txt" "$DATA/sources.txt"
 copy_if_missing "$MODDIR/config/custom-hosts.txt" "$DATA/custom-hosts.txt"
 copy_if_missing "$MODDIR/config/allowlist.txt" "$DATA/allowlist.txt"
 copy_if_missing "$MODDIR/config/cleanup-skip.txt" "$DATA/cleanup-skip.txt"
-copy_if_missing "$MODDIR/config/hosts.clean" "$DATA/hosts.clean"
+# Never overwrite an aliased bind source. A reboot clears legacy mounts.
+for source in "$DATA/hosts" "$DATA/hosts.clean"; do
+  if [ -L "$source" ] || [ -d "$source" ] || [ ! -r /proc/self/mountinfo ] ||
+     awk -v path="$source" '$5==path {seen=1} END {exit !seen}' /proc/self/mountinfo; then
+    echo "init-data: unsafe hosts source: $source; reboot required" >&2
+    exit 1
+  fi
+done
+# hosts.clean is generated, not user configuration. Replace, never truncate.
+if [ "$DATA/hosts" -ef "$DATA/hosts.clean" ]; then
+  echo "init-data: refusing to modify aliased hosts files" >&2
+  exit 1
+fi
+if ! cmp -s "$MODDIR/config/hosts.clean" "$DATA/hosts.clean"; then
+  tmp="$(mktemp "$DATA/.clean.XXXXXX")" || exit 1
+  if ! (printf '127.0.0.1 localhost\n::1 localhost\n' > "$tmp" &&
+        chmod 0644 "$tmp" && mv -f "$tmp" "$DATA/hosts.clean"); then
+    rm -f "$tmp"
+    exit 1
+  fi
+  # Rebuild hosts after repairing hosts.clean, including same-version repairs.
+  rm -f "$DATA/state/version"
+fi
 
 # v1.4.0: merge the bundled domestic non-ad function allowlist into the user's
 # editable allowlist once. Existing user entries are preserved; the marker is
@@ -123,10 +145,6 @@ fi
 if [ ! -f "$DATA/hosts" ] && [ -f "$MODDIR/config/hosts.base" ]; then
   cp -f "$MODDIR/config/hosts.base" "$DATA/hosts" 2>/dev/null
 fi
-if [ ! -f "$DATA/hosts.clean" ]; then
-  printf '127.0.0.1 localhost\n::1 localhost\n' > "$DATA/hosts.clean"
-fi
-
 # Version marker is only advanced after a successful hosts build, so a failed
 # first boot retries initialization instead of silently pinning stale rules.
 if [ "$BUILD_RC" = "0" ] && [ -f "$DATA/hosts" ] && [ -n "$MODVER" ]; then

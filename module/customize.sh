@@ -18,8 +18,12 @@ ui_print " "
 MODDIR="${MODPATH:-${MODDIR:-/data/adb/modules/noad}}"
 DATA="${NOAD_DATA_DIR:-/data/adb/noad}"
 
-# Remove a marker left by a previous uninstall so the service loop may start.
-rm -f /data/adb/noad.uninstall 2>/dev/null
+# Validate staging before touching any live state.
+[ -n "${MODPATH:-}" ] || abort "! 缺少安装暂存路径"
+grep -qx 'id=noad' "$MODDIR/module.prop" || abort "! 模块标识无效"
+for part in service.sh post-fs-data.sh uninstall.sh scripts/abi.sh scripts/init-data.sh scripts/mounts.sh scripts/install-apk.sh scripts/noad-ctl.sh config/default.conf config/hosts.base config/hosts.clean app/NoAd.apk app/versionCode; do
+  [ -s "$MODDIR/$part" ] || abort "! 安装包缺少 $part"
+done
 
 # KernelSU extracts module files as 0644 and only then sources this script, so
 # a binary's execute bit is not set yet. Check that the file exists, then chmod
@@ -41,8 +45,8 @@ if command -v set_perm_recursive >/dev/null 2>&1; then
   set_perm_recursive "$MODDIR" 0 0 0755 0644
   set_perm_recursive "$MODDIR/bin" 0 0 0755 0755
   set_perm_recursive "$MODDIR/scripts" 0 0 0755 0755
-  set_perm_recursive "$MODDIR/system" 0 0 0755 0644
-  set_perm "$MODDIR/system/priv-app/NoAd/NoAd.apk" 0 0 0644
+  set_perm_recursive "$MODDIR/app" 0 0 0755 0644
+  set_perm "$MODDIR/app/NoAd.apk" 0 0 0644
   for f in customize.sh post-fs-data.sh service.sh action.sh uninstall.sh; do
     set_perm "$MODDIR/$f" 0 0 0755
   done
@@ -54,30 +58,8 @@ else
 fi
 chmod 0755 "$MODDIR/bin/$ABI/noad" "$MODDIR/scripts/"*.sh "$MODDIR"/*.sh 2>/dev/null
 
-# Initialise runtime data. A failure here is not fatal: post-fs-data.sh
-# retries the same init-data.sh on first boot.
-mkdir -p "$DATA/log" 2>/dev/null
-if [ -d "$DATA/log" ]; then
-  sh "$MODDIR/scripts/init-data.sh" "$MODDIR" >> "$DATA/log/install.log" 2>&1
-else
-  sh "$MODDIR/scripts/init-data.sh" "$MODDIR" >/dev/null 2>&1
-fi
-
-if [ -f "$DATA/hosts" ]; then
-  ui_print "- 已初始化规则库（约 $(grep -c '^0\.0\.0\.0 ' "$DATA/hosts" 2>/dev/null) 个广告/追踪域名）"
-else
-  ui_print "! 规则库将在首次开机时初始化"
-fi
-if [ -f "$MODDIR/scripts/install-apk.sh" ]; then
-  if sh "$MODDIR/scripts/install-apk.sh" "$MODDIR"; then
-    ui_print "- 设置应用已安装/更新"
-  else
-    ui_print "! 设置应用本次未能自动安装，开机后会重试"
-  fi
-fi
-
-ui_print "- 设置应用 NoAd 已内置为系统应用，重启后自动出现在桌面"
-ui_print "- 默认模式: Hosts + DNS 过滤 + 每 24 小时清理广告缓存"
-ui_print "- DNS 过滤由 AdGuard（dnsproxy + URL Filter）核心提供；不安装证书，不做 HTTPS 过滤"
-ui_print "- 安装完成后请重启设备"
-ui_print " "
+# Never rebuild rules against a live bind mount or copy staged scripts into
+# the running daemon. The boot hooks initialize the committed module instead.
+rm -f /data/adb/noad.uninstall || abort "! 无法清除旧卸载标志"
+ui_print "- 暂存文件验证通过。请完整重启，启动时再初始化规则并检查设置应用。"
+ui_print "- 若重启后仍未显示 NoAd，请保留管理器安装日志。"

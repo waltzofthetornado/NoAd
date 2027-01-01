@@ -80,33 +80,39 @@ user_ca_cleanup() {
   return 0
 }
 
-# bind_mount_retry SRC TARGET
-# Try to bind SRC onto TARGET. Some kernels reject a bind over an existing
-# bind mount (for example after /data/adb/noad/hosts was replaced atomically),
-# so detach a previous mount at TARGET and retry before giving up.
-bind_mount_retry() {
+# Do not stack a new bind over another NoAd file: shared mount propagation
+# can otherwise redirect writes to the source. Leave foreign mounts alone.
+switch_hosts() {
   src="$1"; dst="$2"
-  out="$(mount --bind "$src" "$dst" 2>&1)"; rc=$?
-  [ "$rc" -eq 0 ] && return 0
-  out2="$(mount -o bind "$src" "$dst" 2>&1)"; rc=$?
-  [ "$rc" -eq 0 ] && return 0
-  umount "$dst" 2>/dev/null || umount -l "$dst" 2>/dev/null
-  out3="$(mount --bind "$src" "$dst" 2>&1)"; rc=$?
-  [ "$rc" -eq 0 ] && return 0
-  out4="$(mount -o bind "$src" "$dst" 2>&1)"; rc=$?
-  [ "$rc" -eq 0 ] && return 0
-  err="${out4:-$out3}"
-  [ -n "$err" ] || err="${out2:-$out}"
-  log "failed to bind $src onto $dst: $err"
-  return 1
+  srcid="$(devino "$src")"; dstid="$(devino "$dst")"
+  [ -n "$srcid" ] && [ -n "$dstid" ] || return 1
+  [ "$srcid" != "$dstid" ] || return 0
+  kind="$(awk -v t="$dst" -v d="$DATA" '
+    $5==t {
+      n++
+      if ($4==d"/hosts" || $4==d"/hosts.clean" ||
+          $4=="/adb/noad/hosts" || $4=="/adb/noad/hosts.clean") own++
+    }
+    END {if (!n) print "none"; else if (n==1 && own==1) print "own"; else print "conflict"}
+  ' /proc/self/mountinfo)" || return 1
+  case "$kind" in
+    own) umount "$dst" 2>/dev/null || { log "cannot detach previous NoAd bind"; return 1; } ;;
+    none) ;;
+    *) log "foreign or stacked hosts mount: reboot and check for conflicts"; return 1 ;;
+  esac
+  mount --bind "$src" "$dst" 2>/dev/null || mount -o bind "$src" "$dst" || return 1
+  [ "$(devino "$dst")" = "$srcid" ]
 }
 
 apply_hosts() {
   DATA_HOSTS="$DATA/hosts"
   CLEAN_HOSTS="$DATA/hosts.clean"
   HOSTS_NEUTRAL_FLAG="$DATA/state/hosts-neutral"
-  [ -f "$CLEAN_HOSTS" ] || printf '127.0.0.1 localhost\n::1 localhost\n' > "$CLEAN_HOSTS"
-
+  if ! printf '127.0.0.1 localhost\n::1 localhost\n' | cmp -s - "$CLEAN_HOSTS" ||
+     [ "$CLEAN_HOSTS" -ef "$DATA_HOSTS" ]; then
+    log "invalid clean hosts; restart to repair"
+    return 1
+  fi
   # The daemon writes this override while VPNCompat has paused NoAd for an
   # active VPN/accelerator, or while app exclusion is configured. In both
   # cases a global blocking hosts file would still affect bypassed traffic,
@@ -139,16 +145,8 @@ apply_hosts() {
     log "no hosts target found"
     return 1
   fi
-  if [ "$(devino "$SRC")" = "$(devino "$TARGET")" ]; then
-    propagate_to_zygote "$TARGET" "$SRC"
-    return 0
-  fi
-  if cmp -s "$SRC" "$TARGET" 2>/dev/null; then
-    propagate_to_zygote "$TARGET" "$SRC"
-    return 0
-  fi
-  bind_mount_retry "$SRC" "$TARGET" || return 1
-  propagate_to_zygote "$TARGET" "$SRC"
+  switch_hosts "$SRC" "$TARGET" || return 1
+  propagate_to_zygote "$TARGET" "$SRC" || return 1
   log "hosts mounted ($(basename "$SRC"))"
   return 0
 }
@@ -166,7 +164,7 @@ propagate_to_zygote() {
     [ -n "$zp" ] || continue
     zino="$(nsenter -t "$zp" -m -- stat -c '%d:%i' "$target" 2>/dev/null)"
     if [ -n "$zino" ] && [ "$zino" != "$(devino "$work")" ]; then
-      nsenter -t "$zp" -m -- mount --bind "$work" "$target" 2>/dev/null
+      nsenter -t "$zp" -m -- sh "$0" mirror "${work##*/}" || return 1
     fi
   done
 }
@@ -208,6 +206,12 @@ cleanup_mounts() {
 }
 
 case "$1" in
+  mirror)
+    case "$2" in hosts|hosts.clean) ;; *) exit 2 ;; esac
+    TARGET=/system/etc/hosts
+    [ -e "$TARGET" ] || TARGET=/etc/hosts
+    switch_hosts "$DATA/$2" "$TARGET" || exit 1
+    ;;
   boot)
     apply_hosts || exit 1
     ;;

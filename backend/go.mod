@@ -1,12 +1,12 @@
 module noad
 
-go 1.22
+go 1.27.4
 
 require (
-	github.com/AdguardTeam/dnsproxy v0.72.9
-	github.com/AdguardTeam/urlfilter v0.19.2
-	github.com/miekg/dns v1.1.61
-	golang.org/x/sys v0.25.0
+	github.com/AdguardTeam/dnsproxy v0.87.1
+	github.com/AdguardTeam/urlfilter v0.23.4
+	github.com/miekg/dns v1.1.73
+	golang.org/x/sys v0.50.0
 )
 
 require (

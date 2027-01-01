@@ -94,7 +94,8 @@ java -jar "$APKSIGNER_JAR" sign \
   --out "$BUILD/pkg/NoAd.apk" "$BUILD/pkg/NoAd-aligned.apk"
 java -jar "$APKSIGNER_JAR" verify --verbose --print-certs "$BUILD/pkg/NoAd.apk" > "$BUILD/pkg/signature.txt"
 
-mkdir -p "$ROOT/module/system/priv-app/NoAd" "$ROOT/dist"
-cp "$BUILD/pkg/NoAd.apk" "$ROOT/module/system/priv-app/NoAd/NoAd.apk"
+mkdir -p "$ROOT/module/app" "$ROOT/dist"
+cp "$BUILD/pkg/NoAd.apk" "$ROOT/module/app/NoAd.apk"
 cp "$BUILD/pkg/NoAd.apk" "$ROOT/dist/NoAd.apk"
+printf '%s\n' "$VERSION_CODE" > "$ROOT/module/app/versionCode"
 echo "  APK: $ROOT/dist/NoAd.apk ($(wc -c < "$ROOT/dist/NoAd.apk") bytes, version $VERSION_NAME/$VERSION_CODE)"

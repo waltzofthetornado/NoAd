@@ -15,7 +15,7 @@ rm -rf "$STAGE/bin/x86" 2>/dev/null || true
 find "$STAGE" -name '.DS_Store' -delete 2>/dev/null || true
 
 # Documentation and licenses live at the module zip root for reference.
-cp README.md LICENSE THIRD_PARTY_NOTICES.md "$STAGE/" 2>/dev/null || true
+cp README.md CHANGELOG.md LICENSE THIRD_PARTY_NOTICES.md "$STAGE/" 2>/dev/null || true
 cp -a docs "$STAGE/" 2>/dev/null || true
 # Merge the repository-level third-party license texts (Go, Material Icons,
 # 1Hosts, AdAway) with the module's own licenses directory.
@@ -53,13 +53,15 @@ fi
 find "$STAGE" -type d -exec chmod 0755 {} +
 find "$STAGE" -type f -exec chmod 0644 {} +
 chmod 0755 "$STAGE"/*.sh "$STAGE"/scripts/*.sh "$STAGE"/bin/*/noad
-chmod 0644 "$STAGE"/system/priv-app/NoAd/NoAd.apk
+chmod 0644 "$STAGE"/app/NoAd.apk
 
 # Sanity checks
 [ -x "$STAGE/bin/arm64-v8a/noad" ]
 [ -x "$STAGE/bin/armeabi-v7a/noad" ]
 [ -x "$STAGE/bin/x86_64/noad" ]
-[ -s "$STAGE/system/priv-app/NoAd/NoAd.apk" ]
+[ -s "$STAGE/app/NoAd.apk" ]
+grep -Eq '^[1-9][0-9]*$' "$STAGE/app/versionCode"
+for script in "$STAGE"/*.sh "$STAGE"/scripts/*.sh; do sh -n "$script"; done
 [ -s "$STAGE/config/hosts.base" ]
 [ -s "$STAGE/config/default.conf" ]
 
