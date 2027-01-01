@@ -61,6 +61,12 @@ func (c Config) Render() []byte {
 }
 
 func SaveConfig(dataDir string, c Config) error {
+	return withFileLock(filepath.Join(dataDir, "state", "config.lock"), func() error {
+		return saveConfigLocked(dataDir, c)
+	})
+}
+
+func saveConfigLocked(dataDir string, c Config) error {
 	normalized, err := normalizeConfig(c)
 	if err != nil {
 		return err

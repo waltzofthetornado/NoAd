@@ -78,10 +78,24 @@ if [ -f "$DATA/log/daemon.log" ]; then
   fi
 fi
 
+rotate_logs() {
+  for name in daemon.log rule-matches.log clean.log mount.log init.log apk-install.log hosts.log; do
+    file="$DATA/log/$name"
+    [ -f "$file" ] || continue
+    size="$(wc -c < "$file" 2>/dev/null | tr -d ' ')"
+    case "$size" in ''|*[!0-9]*) continue ;; esac
+    if [ "$size" -gt 5242880 ]; then
+      tail -c 2097152 "$file" > "$file.tmp" 2>/dev/null && mv -f "$file.tmp" "$file"
+    fi
+  done
+}
+
 while true; do
   [ "$STOPPING" -eq 1 ] && break
   [ -f "$MARKER" ] && break
   
+  rotate_logs
+
   # Rate limit crashes: track crashes in a 5-minute window
   now=$(date +%s)
   elapsed=$((now - CRASH_WINDOW_START))
