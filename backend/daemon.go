@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -74,6 +75,15 @@ type daemonJobResult struct {
 }
 
 func cmdDaemon(args []string) int {
+	// Recover from any panic to prevent service.sh from entering crash loop
+	defer func() {
+		if r := recover(); r != nil {
+			appendLog("", "daemon.log", "!!! PANIC RECOVERED: %v", r)
+			appendLog("", "daemon.log", "!!! STACK TRACE:\n%s", debug.Stack())
+			log.Fatalf("PANIC: %v", r)
+		}
+	}()
+
 	fs := flag.NewFlagSet("daemon", flag.ContinueOnError)
 	dataDir := fs.String("data-dir", envDataDir(), "NoAd data directory")
 	_ = fs.String("module-dir", envModuleDir(), "NoAd module directory")

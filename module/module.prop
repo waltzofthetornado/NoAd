@@ -1,6 +1,6 @@
 id=noad
 name=NoAd
-version=1.5.5
-versionCode=155
+version=1.5.6-rc1
+versionCode=156
 author=NoAd
-description=DNS 规则判定缓存与上游并发优化，内置 NoAd 设置应用，支持首页统计和分项诊断。
+description=DNS 规则判定缓存与上游并发优化，内置 NoAd 设置应用。改进：守护进程稳定性强化、日志轮转增强、重启速率限制。

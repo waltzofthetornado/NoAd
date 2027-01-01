@@ -12,6 +12,10 @@ umask 077
 
 CHILD_PID=""
 STOPPING=0
+CRASH_COUNT=0
+CRASH_WINDOW_START=$(date +%s)
+MAX_CRASHES=5
+CRASH_WINDOW_SECONDS=300
 
 request_stop() {
   STOPPING=1
@@ -77,6 +81,36 @@ fi
 while true; do
   [ "$STOPPING" -eq 1 ] && break
   [ -f "$MARKER" ] && break
+  
+  # Rate limit crashes: track crashes in a 5-minute window
+  now=$(date +%s)
+  elapsed=$((now - CRASH_WINDOW_START))
+  if [ "$elapsed" -gt "$CRASH_WINDOW_SECONDS" ]; then
+    CRASH_COUNT=0
+    CRASH_WINDOW_START=$now
+  fi
+  
+  # Check if we've hit the crash limit
+  if [ "$CRASH_COUNT" -ge "$MAX_CRASHES" ]; then
+    echo "service: crash limit exceeded ($CRASH_COUNT crashes in ${CRASH_WINDOW_SECONDS}s), sleeping 5m" >> "$DATA/log/daemon.log"
+    sleep 300
+    CRASH_COUNT=0
+    CRASH_WINDOW_START=$(date +%s)
+    continue
+  fi
+  
+  CRASH_COUNT=$((CRASH_COUNT + 1))
+  
+  # Rotate daemon.log if it exceeds 5MB (increased from 2MB for better debugging)
+  if [ -f "$DATA/log/daemon.log" ]; then
+    size=$(wc -c < "$DATA/log/daemon.log" 2>/dev/null | tr -d ' ')
+    case "$size" in ''|*[!0-9]*) size=0 ;; esac
+    if [ "$size" -gt 5242880 ]; then
+      tail -c 2097152 "$DATA/log/daemon.log" > "$DATA/log/daemon.log.tmp"
+      mv -f "$DATA/log/daemon.log.tmp" "$DATA/log/daemon.log"
+    fi
+  fi
+  
   "$BIN" daemon --data-dir "$DATA" --module-dir "$MODDIR" >> "$DATA/log/daemon.log" 2>&1 &
   CHILD_PID=$!
   # Close the spawn/stop race: a TERM may have arrived before CHILD_PID was
@@ -89,7 +123,7 @@ while true; do
 
   if [ "$STOPPING" -eq 1 ] || [ -f "$MARKER" ]; then
     # The stop signal may have arrived between the last marker check and the
-    # spawn above. stop_and_reap_child sends TERM to that late child and waits
+    # spawn above. stop_and_reap_child sends TERM to that child and waits
     # (with bounded SIGKILL escalation) for it before ending the loop.
     stop_and_reap_child
     break
