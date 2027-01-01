@@ -113,9 +113,10 @@ func (c *Cache) lookup(q dns.Question, grace time.Duration) (*dns.Msg, bool, boo
 	}
 	if now.Before(entry.expires) {
 		c.order.MoveToFront(el)
+		// Put publishes immutable snapshots and replaces the entire entry.
+		c.mu.Unlock()
 		msg := entry.msg.Copy()
 		age := uint32(now.Sub(entry.stored) / time.Second)
-		c.mu.Unlock()
 		ageMessage(msg, age)
 		return msg, false, true
 	}
@@ -129,8 +130,8 @@ func (c *Cache) lookup(q dns.Question, grace time.Duration) (*dns.Msg, bool, boo
 			return nil, false, false
 		}
 		c.order.MoveToFront(el)
-		msg := entry.msg.Copy()
 		c.mu.Unlock()
+		msg := entry.msg.Copy()
 		setTTLs(msg, staleTTL)
 		return msg, true, true
 	}

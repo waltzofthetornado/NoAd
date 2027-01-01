@@ -76,6 +76,7 @@ type DNSServer struct {
 	ruleLog *RuleMatchLogger
 	ipv6    bool
 
+	verdicts  [verdictSlots]verdictSlot
 	closeOnce sync.Once
 }
 
@@ -191,52 +192,40 @@ func (s *DNSServer) startProxy(port int) (*agproxy.Proxy, bool, error) {
 	return p, false, nil
 }
 
+// Size the rule text from actual domain lengths rather than assuming 32
+// bytes per rule. Both passes run before the engine is published.
+func ruleText(domains DomainSet, prefix string) string {
+	size := 0
+	for d := range domains {
+		if d != dnsSelfTestName {
+			size += len(prefix) + len(d) + 2
+		}
+	}
+	var b strings.Builder
+	b.Grow(size)
+	for d := range domains {
+		if d != dnsSelfTestName {
+			b.WriteString(prefix)
+			b.WriteString(d)
+			b.WriteString("^\n")
+		}
+	}
+	return b.String()
+}
+
 // buildDNSEngine converts NoAd's active block/allow domain sets into AdGuard
 // URL-filter network rules.  Suffix rules preserve NoAd's existing
 // domain-level matching, and @@ allow rules take precedence over block rules.
 func buildDNSEngine(hosts *HostSet) (*urlfilter.DNSEngine, error) {
 	lists := make([]filterlist.Interface, 0, 2)
 	if hosts != nil {
-		if len(hosts.Block) > 0 {
-			var b strings.Builder
-			b.Grow(len(hosts.Block) * 32)
-			for domain := range hosts.Block {
-				if domain == dnsSelfTestName {
-					continue
-				}
-				b.WriteString("||")
-				b.WriteString(domain)
-				b.WriteString("^\n")
-			}
-			if b.Len() > 0 {
-				lists = append(lists, filterlist.NewString(&filterlist.StringConfig{
-					ID:             dnsListHosts,
-					RulesText:      b.String(),
-					IgnoreCosmetic: true,
-				}))
+		add := func(domains DomainSet, prefix string, id ufrules.ListID) {
+			if text := ruleText(domains, prefix); text != "" {
+				lists = append(lists, filterlist.NewString(&filterlist.StringConfig{ID: id, RulesText: text, IgnoreCosmetic: true}))
 			}
 		}
-		if len(hosts.Allow) > 0 {
-			var b strings.Builder
-			b.Grow(len(hosts.Allow) * 32)
-			for domain := range hosts.Allow {
-				// Never let a user allowlist disable the daemon's deterministic
-				// redirect self-test probe.
-				if domain == dnsSelfTestName {
-					continue
-				}
-				b.WriteString("@@||")
-				b.WriteString(domain)
-				b.WriteString("^\n")
-			}
-			if b.Len() > 0 {
-				lists = append(lists, filterlist.NewString(&filterlist.StringConfig{
-					ID:             dnsListAllow,
-					RulesText:      b.String(),
-					IgnoreCosmetic: true,
-				}))
-			}
-		}
+		add(hosts.Block, "||", dnsListHosts)
+		add(hosts.Allow, "@@||", dnsListAllow)
 	}
 	storage, err := filterlist.NewRuleStorage(lists)
 	if err != nil {
@@ -309,7 +298,7 @@ func (s *DNSServer) handleDNS(ctx context.Context, p *agproxy.Proxy, dctx *agpro
 	nat64Probe := name == "ipv4only.arpa"
 	match := dnsRuleMatch{}
 	if s.engine != nil && !nat64Probe {
-		match = matchDNSEngine(s.engine, name, q.Qtype)
+		match = s.matchRule(name, q.Qtype)
 	}
 	event := dnsQueryEvent{
 		QName:   qname,

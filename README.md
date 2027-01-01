@@ -1,3 +1,7 @@
+# NoAd 1.5.5-rc1 · 后端测试版
+
+见 [更新记录](CHANGELOG.md)。下方为上个正式版文档和回退链接。
+
 # NoAd · 1.5.4
 
 [下载正式模块包](https://github.com/waltzofthetornado/NoAd/releases/download/v1.5.4/NoAd-v1.5.4.zip) · [更新日志](CHANGELOG.md)
