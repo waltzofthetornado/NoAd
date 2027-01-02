@@ -521,6 +521,49 @@ final class Ui {
         window.getDecorView().setSystemUiVisibility(night ? 0 : flags);
     }
 
+    /**
+     * Centred empty-state block: tonal icon tile, title, explanation and an optional
+     * action button. Used by lists and detail pages when there is nothing to show.
+     */
+    static LinearLayout emptyState(Context c, int iconRes, int iconColorRes,
+                                   String title, String subtitle,
+                                   String actionLabel, View.OnClickListener onClick) {
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(c, 24), dp(c, 36), dp(c, 24), dp(c, 36));
+        if (iconRes != 0) {
+            box.addView(iconTile(c, iconRes, iconColorRes));
+        }
+        TextView titleView = text(c, title, 16f, R.color.label, semibold(c));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(c, 14);
+        titleView.setLayoutParams(tlp);
+        box.addView(titleView);
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView sub = text(c, subtitle, 13f, R.color.secondary, regular(c));
+            sub.setGravity(Gravity.CENTER);
+            sub.setLineSpacing(dp(c, 2f), 1f);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = dp(c, 6);
+            slp.leftMargin = dp(c, 12);
+            slp.rightMargin = dp(c, 12);
+            sub.setLayoutParams(slp);
+            box.addView(sub);
+        }
+        if (actionLabel != null && onClick != null) {
+            TextView action = textButton(c, actionLabel, onClick);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            alp.topMargin = dp(c, 16);
+            action.setLayoutParams(alp);
+            box.addView(action);
+        }
+        return box;
+    }
+
     static boolean isNight(Context c) {
         return (c.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;

@@ -588,8 +588,15 @@ public class MainActivity extends Activity {
         boolean modify = canModify();
         boolean maintain = canMaintain();
 
+        // One grouped card (MIUI/HyperOS settings style): four toggles separated by hairlines,
+        // then a manual action row. Fewer cards, clearer grouping.
+        LinearLayout card = Ui.card(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 0);
+        card.setLayoutParams(lp);
+
         // Hosts
-        LinearLayout hostsCard = newProtectionCard(true);
         MaterialSwitch hostsSwitch = makeSwitch(status.config.hostsEnabled, modify,
                 (v, checked) -> requestConfig("hosts_enabled", checked ? "1" : "0"));
         hostsSwitch.setContentDescription("Hosts 规则开关");
@@ -602,36 +609,35 @@ public class MainActivity extends Activity {
         else if (status.appExcludeCount > 0 || status.runtime.appExcludePaused) hostsSub = "已排除应用 · 全局 Hosts 暂停";
         else if (status.hosts.count == 0) hostsSub = "规则尚未加载";
         else hostsSub = "已加载 " + number(status.hosts.count) + " 条 · 更新于 " + relativeTime(status.hosts.lastUpdateUnix);
-        addRow(hostsCard, Ui.row(this, R.drawable.ic_shield, R.color.orange, "Hosts 规则", hostsSub,
+        addRow(card, Ui.row(this, R.drawable.ic_shield, R.color.orange, "Hosts 规则", hostsSub,
                 hostsSwitch, false, modify, null), true);
 
         // DNS
-        LinearLayout dnsCard = newProtectionCard(false);
         MaterialSwitch dnsSwitch = makeSwitch(status.config.dnsEnabled, modify,
                 (v, checked) -> requestConfig("dns_enabled", checked ? "1" : "0"));
         dnsSwitch.setContentDescription("DNS 过滤开关");
-        addRow(dnsCard, Ui.row(this, R.drawable.ic_globe, R.color.blue, "DNS 过滤", dnsSubtitle(),
-                dnsSwitch, false, modify, null), true);
+        addRow(card, Ui.row(this, R.drawable.ic_globe, R.color.blue, "DNS 过滤", dnsSubtitle(),
+                dnsSwitch, false, modify, null), false);
 
         // VPN / accelerator compatibility
-        LinearLayout vpnCard = newProtectionCard(false);
         MaterialSwitch vpnSwitch = makeSwitch(status.config.vpnCompat, modify,
                 (v, checked) -> requestConfig("vpn_compat", checked ? "1" : "0"));
         vpnSwitch.setContentDescription("VPN 与加速器兼容开关");
-        addRow(vpnCard, Ui.row(this, R.drawable.ic_globe, R.color.green, "VPN / 加速器兼容",
-                vpnSubtitle(), vpnSwitch, false, modify, null), true);
+        addRow(card, Ui.row(this, R.drawable.ic_globe, R.color.green, "VPN / 加速器兼容",
+                vpnSubtitle(), vpnSwitch, false, modify, null), false);
 
         // Ad cache cleanup
-        LinearLayout cleanupCard = newProtectionCard(false);
         MaterialSwitch cleanupSwitch = makeSwitch(status.config.cleanupEnabled, modify,
                 (v, checked) -> requestConfig("cleanup_enabled", checked ? "1" : "0"));
         cleanupSwitch.setContentDescription("广告缓存定时清理开关");
-        addRow(cleanupCard, Ui.row(this, R.drawable.ic_clean, R.color.teal, "广告缓存清理", cleanupSubtitle(),
-                cleanupSwitch, false, modify, null), true);
-        LinearLayout cleanupActions = Ui.actionGroup(this);
-        addProtectionAction(cleanupActions, R.drawable.ic_clean, "立即清理广告缓存",
-                "扫描应用缓存中的广告 SDK 目录", maintain, true, v -> cleanNow());
-        attachActionGroup(cleanupCard, cleanupActions);
+        addRow(card, Ui.row(this, R.drawable.ic_clean, R.color.teal, "广告缓存清理", cleanupSubtitle(),
+                cleanupSwitch, false, modify, null), false);
+
+        // Manual cleanup action, same card, hairline-separated
+        addRow(card, Ui.actionRow(this, R.drawable.ic_clean, "立即清理广告缓存",
+                "扫描应用缓存中的广告 SDK 目录", true, maintain, v -> cleanNow()), false);
+
+        content.addView(card);
     }
 
     private void addRulesTab() {
@@ -663,6 +669,9 @@ public class MainActivity extends Activity {
         addRow(toolsCard, Ui.row(this, R.drawable.ic_search, R.color.purple, "域名 AI 解析",
                 "配置 AI 模型 API，输入域名获取拦截 / 放行建议", null, true, maintain,
                 v -> startForMaintain(AiAnalyzeActivity.class)), true);
+        addRow(toolsCard, Ui.row(this, R.drawable.ic_rules, R.color.teal, "规则来源追踪",
+                "查询域名命中哪条规则、来自哪个订阅或白名单", null, true, maintain,
+                v -> RuleTrace.open(this, "")), false);
         content.addView(toolsCard);
 
         addInfoNote("排除应用启用时，全局 Hosts 规则会暂停，DNS 透明过滤对其余应用生效并跳过已排除应用；"
@@ -720,22 +729,6 @@ public class MainActivity extends Activity {
         card.setLayoutParams(lp);
         content.addView(card);
         return card;
-    }
-
-    private void addProtectionAction(LinearLayout group, int iconRes, String title, String subtitle,
-                                     boolean enabled, boolean chevron, View.OnClickListener onClick) {
-        Ui.addRow(group, Ui.actionRow(this, iconRes, title, subtitle, chevron, enabled, onClick),
-                group.getChildCount() == 0);
-    }
-
-    private void attachActionGroup(LinearLayout card, LinearLayout group) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = Ui.dp(this, 12);
-        lp.rightMargin = Ui.dp(this, 12);
-        lp.topMargin = Ui.dp(this, 4);
-        lp.bottomMargin = Ui.dp(this, 12);
-        card.addView(group, lp);
     }
 
     private void openRules() {

@@ -1,6 +1,6 @@
 id=noad
 name=NoAd
-version=1.6.2
-versionCode=162
+version=1.7.0
+versionCode=170
 author=NoAd
-description=NoAd 1.6.2：今日 DNS 趋势、双缓存命中率、守护进程内存与本地规则查源。
+description=NoAd 1.7.0：界面全面重构——防护项合并分组卡、卡片化诊断页、统一空状态与间距规范。
