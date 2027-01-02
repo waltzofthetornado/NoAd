@@ -52,6 +52,7 @@ func ParseMode(s string) (Mode, error) {
 
 // Config configures a Client.
 type Config struct {
+	CacheEvent func(bool)
 	// Mode defaults to ModeLoadBalance.
 	Mode Mode
 	// Servers is a list of upstream endpoints. Supported forms:
@@ -101,13 +102,14 @@ type inFlight struct {
 }
 
 type Client struct {
-	mode      Mode
-	servers   []*endpoint
-	fallbacks []*endpoint
-	timeout   time.Duration
-	cache     *Cache
-	next      atomic.Uint64
-	closed    atomic.Bool
+	cacheEvent func(bool)
+	mode       Mode
+	servers    []*endpoint
+	fallbacks  []*endpoint
+	timeout    time.Duration
+	cache      *Cache
+	next       atomic.Uint64
+	closed     atomic.Bool
 
 	optimistic bool
 	grace      time.Duration
@@ -192,6 +194,7 @@ func New(cfg Config) (*Client, error) {
 	}
 
 	c := &Client{
+		cacheEvent: cfg.CacheEvent,
 		mode:       mode,
 		timeout:    timeout,
 		optimistic: optimistic,
@@ -276,7 +279,11 @@ func (c *Client) Exchange(ctx context.Context, req *dns.Msg) (*dns.Msg, error) {
 		if c.optimistic {
 			grace = c.grace
 		}
-		if msg, stale, ok := c.cache.lookup(req.Question[0], grace); ok {
+		msg, stale, ok := c.cache.lookup(req.Question[0], grace)
+		if c.cacheEvent != nil {
+			c.cacheEvent(ok)
+		}
+		if ok {
 			// The cached answer carries the transaction ID of the query that
 			// populated it; DNS clients drop replies whose ID does not match.
 			msg.Id = req.Id

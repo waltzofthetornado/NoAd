@@ -28,6 +28,10 @@ notify_daemon() {
 }
 
 case "$1" in
+  trace)
+    [ "$#" -eq 2 ] || fail "usage: trace DOMAIN"
+    exec "$BIN" trace "$2"
+    ;;
   status)
     exec "$BIN" status
     ;;

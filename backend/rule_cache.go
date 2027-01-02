@@ -25,6 +25,7 @@ func (s *DNSServer) matchRule(host string, qtype uint16) dnsRuleMatch {
 		return dnsRuleMatch{}
 	}
 	if len(host) > 253 {
+		s.stats.cacheEvent(true, true)
 		return matchDNSEngine(s.engine, host, qtype)
 	}
 	slot := &s.verdicts[(maphash.String(verdictSeed, host)^uint64(qtype))%verdictSlots]
@@ -35,6 +36,7 @@ func (s *DNSServer) matchRule(host string, qtype uint16) dnsRuleMatch {
 		return m
 	}
 	slot.mu.Unlock()
+	s.stats.cacheEvent(true, false)
 	m := matchDNSEngine(s.engine, host, qtype)
 	slot.mu.Lock()
 	slot.host, slot.qtype, slot.result = host, qtype, m

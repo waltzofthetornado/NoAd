@@ -124,6 +124,7 @@ func startDNSServerAt(cfg Config, hosts *HostSet, stats *Stats, port int, ruleLo
 		socketMark = 0
 	}
 	upstreamClient, err := abpupstream.New(abpupstream.Config{
+		CacheEvent: func(hit bool) { stats.cacheEvent(false, hit) },
 		Servers:    append([]string(nil), cfg.DNSUpstreams...),
 		Mode:       abpupstream.ModeLoadBalance,
 		Timeout:    dnsQueryTimeout,

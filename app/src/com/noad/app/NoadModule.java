@@ -28,6 +28,7 @@ final class NoadModule {
     ));
 
     private NoadModule() {}
+    static void trace(String domain, JsonCallback cb) { runCtl("trace", new String[]{domain}, 35, cb); }
 
     private static String shellQuote(String value) {
         return "'" + value.replace("'", "'\\''") + "'";

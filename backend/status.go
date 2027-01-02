@@ -23,6 +23,7 @@ type HostsStatus struct {
 }
 
 type StatusOut struct {
+	RSS             int64        `json:"daemon_rss_kb"`
 	OK              bool         `json:"ok"`
 	Error           string       `json:"error,omitempty"`
 	ModuleFound     bool         `json:"module_found"`
@@ -83,6 +84,14 @@ func buildStatus() StatusOut {
 	rt := RuntimeState{DaemonPID: 0}
 	if pid := readDaemonPID(dd); pid > 0 {
 		out.DaemonRunning = true
+		if raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid)); err == nil {
+			for _, line := range strings.Split(string(raw), "\n") {
+				if strings.HasPrefix(line, "VmRSS:") {
+					fmt.Sscanf(line, "VmRSS: %d", &out.RSS)
+					break
+				}
+			}
+		}
 		var diskRt RuntimeState
 		if err := readJSONFile(runtimePath(dd), &diskRt); err == nil {
 			rt = diskRt

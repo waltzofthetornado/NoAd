@@ -45,6 +45,8 @@ final class StatusModel {
     }
 
     static final class Stats {
+        long since, rssKB, ruleChecks, ruleHits, responseChecks, responseHits;
+        final long[] queries = new long[24], blocks = new long[24];
         long dnsQueries;
         long dnsBlocked;
         long totalDnsQueries;
@@ -125,8 +127,24 @@ final class StatusModel {
             s.runtime.hostsError = r.optString("hosts_error", "");
         }
 
+        s.stats.rssKB = o.optLong("daemon_rss_kb");
         JSONObject st = o.optJSONObject("stats");
         if (st != null) {
+            JSONObject m = st.optJSONObject("metrics");
+            if (m != null) {
+                s.stats.since = m.optLong("since");
+                s.stats.ruleChecks = m.optLong("rule_checks");
+                s.stats.ruleHits = m.optLong("rule_hits");
+                s.stats.responseChecks = m.optLong("response_checks");
+                s.stats.responseHits = m.optLong("response_hits");
+                JSONArray hours = m.optJSONArray("hour");
+                for (int i = 0; hours != null && i < Math.min(24, hours.length()); i++) {
+                    JSONObject item = hours.optJSONObject(i);
+                    if (item == null) continue;
+                    s.stats.queries[i] = item.optLong("dns_queries");
+                    s.stats.blocks[i] = item.optLong("dns_blocked");
+                }
+            }
             JSONObject today = st.optJSONObject("today");
             if (today != null) {
                 s.stats.dnsQueries = today.optLong("dns_queries", 0);

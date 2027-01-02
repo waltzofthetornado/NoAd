@@ -268,6 +268,7 @@ public class MainActivity extends Activity {
                 default:
                     addHero();
                     addWarnings();
+                    addDashboard();
                     addProtectionSection();
                     break;
             }
@@ -379,7 +380,7 @@ public class MainActivity extends Activity {
                 Ui.color(this, active ? R.color.hero_start : R.color.hero_off_start),
                 Ui.color(this, active ? R.color.hero_end : R.color.hero_off_end), 30));
         hero.setClipToOutline(true);
-        hero.setPadding(Ui.dp(this, 22), Ui.dp(this, 20), Ui.dp(this, 20), Ui.dp(this, 20));
+        hero.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 4));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hlp.topMargin = Ui.dp(this, 6);
@@ -429,7 +430,7 @@ public class MainActivity extends Activity {
 
         LinearLayout metrics = new LinearLayout(this);
         metrics.setGravity(Gravity.CENTER_VERTICAL);
-        metrics.setPadding(0, Ui.dp(this, 18), 0, 0);
+        metrics.setPadding(0, Ui.dp(this, 10), 0, 0);
         long queries = status.stats.dnsQueries, blocked = status.stats.dnsBlocked;
         String rate = queries > 0 && blocked <= queries
                 ? String.format(Locale.getDefault(), "%.1f%%", blocked * 100.0 / queries) : "—";
@@ -457,9 +458,45 @@ public class MainActivity extends Activity {
         count.setAutoSizeTextTypeUniformWithConfiguration(10, 18, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
         cell.addView(count, new LinearLayout.LayoutParams(-1, Ui.dp(this, 32)));
         count.setGravity(Gravity.CENTER);
-        cell.addView(Ui.text(this, label, 12f, active ? R.color.hero_sub : R.color.hero_off_sub, Ui.regular(this)));
+        TextView caption = Ui.text(this, label, 12f, active ? R.color.hero_sub : R.color.hero_off_sub, Ui.regular(this));
+        caption.setGravity(Gravity.CENTER);
+        cell.addView(caption, new LinearLayout.LayoutParams(-1, -2));
         cell.setContentDescription(label + " " + value);
         row.addView(cell, new LinearLayout.LayoutParams(0, -2, 1f));
+    }
+
+    private String ratio(long hits, long checks) {
+        return checks > 0 ? String.format(Locale.getDefault(), "%.1f%%", 100.0 * hits / checks) : "—";
+    }
+
+    private void addDashboard() {
+        StatusModel.Stats st = status.stats;
+        LinearLayout card = newProtectionCard(false);
+        int p = Ui.dp(this, 16);
+        card.setPadding(p, p, p, 0);
+        LinearLayout heading = new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(Ui.text(this, "今日 DNS 趋势", 16, R.color.label, Ui.semibold(this)), new LinearLayout.LayoutParams(0, -2, 1));
+        heading.addView(Ui.text(this, "● 查询  ", 12, R.color.blue, Ui.medium(this)));
+        heading.addView(Ui.text(this, "● 拦截", 12, R.color.orange, Ui.medium(this)));
+        card.addView(heading);
+        TextView note = Ui.text(this, st.since == 0 ? "等待分时数据 · 需要 1.6.2 模块" :
+                "从 " + new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(st.since * 1000)) + " 起统计 · 点按查看每小时数据", 12, R.color.secondary, Ui.regular(this));
+        note.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        note.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 6));
+        card.addView(note);
+        if (st.since > 0) card.addView(new HourlyChart(this, st, note), new LinearLayout.LayoutParams(-1, Ui.dp(this, 94)));
+        LinearLayout stats = new LinearLayout(this);
+        addMetric(stats, "规则缓存", ratio(st.ruleHits, st.ruleChecks), false);
+        addMetric(stats, "响应缓存", ratio(st.responseHits, st.responseChecks), false);
+        addMetric(stats, "后端内存", st.rssKB > 0 ? String.format(Locale.US, "%.1f MiB", st.rssKB / 1024.0) : "—", false);
+        stats.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
+        card.addView(stats);
+        card.addView(Ui.hairline(this));
+        LinearLayout shortcuts = new LinearLayout(this);
+        shortcuts.addView(Ui.textButton(this, "运行诊断", v -> startActivity(new Intent(this, DiagnosticsActivity.class))), new LinearLayout.LayoutParams(0,-2,1));
+        shortcuts.addView(Ui.textButton(this, "规则查源", v -> RuleTrace.open(this, "")), new LinearLayout.LayoutParams(0,-2,1));
+        card.addView(shortcuts);
     }
 
     private void addWarnings() {

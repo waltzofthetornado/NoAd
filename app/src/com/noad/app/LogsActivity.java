@@ -198,6 +198,7 @@ public class LogsActivity extends Activity {
                 v -> openAiAnalysis());
         aiQuickButton.setContentDescription("用 AI 解析上方输入的域名，点击日志中的域名可自动填入");
         aiQuickBar.addView(aiQuickButton);
+        aiQuickBar.addView(Ui.textButton(this, "查规则来源", v -> RuleTrace.open(this, quickAddInput.getText().toString())));
         LinearLayout.LayoutParams aiLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         aiLp.leftMargin = Ui.dp(this, 10);

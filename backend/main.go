@@ -17,6 +17,8 @@ func main() {
 	switch cmd {
 	case "daemon":
 		code = cmdDaemon(args)
+	case "trace":
+		code = cmdTrace(args)
 	case "status":
 		code = cmdStatus(args)
 	case "config":
