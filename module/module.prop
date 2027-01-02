@@ -1,6 +1,6 @@
 id=noad
 name=NoAd
-version=1.6.0
-versionCode=160
+version=1.6.1
+versionCode=161
 author=NoAd
-description=NoAd 1.6.0：稳定性、DNS 并发请求合并、规则安全保护、运行状态诊断和统一文档。
+description=NoAd 1.6.1：独立检查与下载模块和设置应用更新，优化首页版本信息。

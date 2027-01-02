@@ -42,6 +42,9 @@ final class AppUpdater {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     static final class Release {
+        Release apk;
+        int versionCode;
+        boolean isApp;
         String tagName = "";
         String name = "";
         String body = "";
@@ -185,7 +188,17 @@ final class AppUpdater {
                 if (asset == null) continue;
                 String name = asset.optString("name", "");
                 String lower = name.toLowerCase(Locale.ROOT);
-                if (lower.startsWith("sha256sums-v") && lower.endsWith(".txt")) {
+                if (name.equals("NoAd.apk")) {
+                    Release apk = new Release();
+                    apk.isApp = true;
+                    apk.tagName = json.optString("apk_version", release.tagName);
+                    apk.versionCode = json.optInt("apk_version_code", 0);
+                    apk.assetName = name;
+                    apk.size = asset.optLong("size", 0);
+                    apk.digest = asset.optString("digest", "");
+                    apk.downloadUrl = asset.optString("browser_download_url", "");
+                    if (apk.downloadUrl.startsWith(RELEASE_ROOT + "/releases/download/")) release.apk = apk;
+                } else if (lower.startsWith("sha256sums-v") && lower.endsWith(".txt")) {
                     sums = asset;
                 } else if (lower.startsWith("noad-v") && lower.endsWith(".zip")
                         && !lower.startsWith("noad-source-")) {
@@ -195,17 +208,26 @@ final class AppUpdater {
                 }
             }
         }
-        if (chosen == null) return null;
+        if (release.tagName.isEmpty()) return null;
+        if (chosen == null && release.apk == null) return null;
+        if (chosen != null) {
         release.assetName = chosen.optString("name", "");
         release.downloadUrl = chosen.optString("browser_download_url", "");
         release.digest = chosen.optString("digest", "");
         release.size = chosen.optLong("size", 0);
+        if (!release.downloadUrl.startsWith(RELEASE_ROOT + "/releases/download/")) return null;
+        }
+        release.tagName = json.optString("module_version", release.tagName);
         if (sums != null) {
             release.sumsName = sums.optString("name", "");
             release.sumsUrl = sums.optString("browser_download_url", "");
             release.sumsDigest = sums.optString("digest", "");
         }
-        if (release.tagName.isEmpty() || release.downloadUrl.isEmpty()) return null;
+        if (release.apk != null) {
+            release.apk.sumsUrl = release.sumsUrl;
+            release.apk.sumsDigest = release.sumsDigest;
+            release.apk.sumsName = release.sumsName;
+        }
         return release;
     }
 
@@ -249,7 +271,8 @@ final class AppUpdater {
         return out;
     }
 
-    static void download(final Context context, final Release release, final FileCallback callback) {
+    interface Progress { void update(int percent); }
+    static void download(final Context context, final Release release, final Progress progress, final FileCallback callback) {
         final Context app = context.getApplicationContext();
         EXECUTOR.execute(() -> {
             AppLog.i("update", "开始下载更新包 " + release.tagName + " (" + release.assetName + ")");
@@ -262,8 +285,8 @@ final class AppUpdater {
                 if (!dir.exists() && !dir.mkdirs()) {
                     throw new IOException("无法创建更新缓存目录");
                 }
-                temp = new File(dir, "download.part");
-                File target = new File(dir, "noad-update.zip");
+                temp = new File(dir, release.isApp ? "pending.apk" : "download.part");
+                File target = new File(dir, release.isApp ? "verified.apk" : "noad-update.zip");
                 if (temp.exists() && !temp.delete()) {
                     throw new IOException("无法清理旧的下载文件");
                 }
@@ -279,7 +302,7 @@ final class AppUpdater {
                 }
                 try (InputStream in = conn.getInputStream();
                      FileOutputStream out = new FileOutputStream(temp)) {
-                    copyLimited(in, out, MAX_DOWNLOAD_BYTES);
+                    copyLimited(in, out, MAX_DOWNLOAD_BYTES, contentLength > 0 ? contentLength : release.size, progress);
                 }
                 String expected = resolveDigest(release);
                 if (expected == null || expected.isEmpty()) {
@@ -289,6 +312,7 @@ final class AppUpdater {
                 if (!actual.equalsIgnoreCase(expected)) {
                     throw new IOException("更新包 SHA-256 校验失败");
                 }
+                if (release.isApp) verifyApp(app, temp, release);
                 if (target.exists() && !target.delete()) {
                     throw new IOException("无法替换旧的更新包");
                 }
@@ -366,6 +390,7 @@ final class AppUpdater {
             return;
         }
         String tag = release == null || release.tagName == null ? "" : release.tagName.trim();
+        if (tag.matches("[0-9].*")) tag = "v" + tag;
         tag = tag.replaceAll("[^0-9A-Za-z._-]", "_");
         if (tag.isEmpty()) tag = "update";
         final String dest = "/sdcard/Download/NoAd/NoAd-" + tag + ".zip";
@@ -434,7 +459,7 @@ final class AppUpdater {
         return new String(readBytes(in, maxBytes), StandardCharsets.UTF_8);
     }
 
-    private static void copyLimited(InputStream in, FileOutputStream out, long maxBytes)
+    private static void copyLimited(InputStream in, FileOutputStream out, long maxBytes, long size, Progress progress)
             throws IOException {
         byte[] buffer = new byte[8192];
         long total = 0;
@@ -443,7 +468,23 @@ final class AppUpdater {
             total += read;
             if (total > maxBytes) throw new IOException("文件过大");
             out.write(buffer, 0, read);
+            if (size > 0 && (total == size || total / 131072 != (total-read) / 131072)) {
+                int percent = (int)Math.min(100, total * 100 / size);
+                MAIN.post(() -> progress.update(percent));
+            }
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void verifyApp(Context app, File file, Release release) throws Exception {
+        android.content.pm.PackageManager pm = app.getPackageManager();
+        android.content.pm.PackageInfo installed = pm.getPackageInfo(app.getPackageName(), android.content.pm.PackageManager.GET_SIGNATURES);
+        android.content.pm.PackageInfo next = pm.getPackageArchiveInfo(file.getAbsolutePath(), android.content.pm.PackageManager.GET_SIGNATURES);
+        if (next == null || !installed.packageName.equals(next.packageName)) throw new IOException("APK 包名不匹配");
+        if (next.versionCode <= installed.versionCode || (release.versionCode > 0 && next.versionCode != release.versionCode))
+            throw new IOException("APK 版本不符合升级条件");
+        if (installed.signatures == null || installed.signatures.length != 1 || !java.util.Arrays.equals(installed.signatures, next.signatures))
+            throw new IOException("APK 签名不一致，已停止更新");
     }
 
     private static String sha256Hex(File file) throws Exception {

@@ -71,6 +71,9 @@ def main() -> None:
     parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub owner/name")
     parser.add_argument("--name", default="", help="release name shown in the app")
     parser.add_argument("--output", type=Path, default=None, help="output path (default: <dist>/update.json)")
+    parser.add_argument("--app-version", help="APK versionName (defaults to module tag)")
+    parser.add_argument("--app-code", type=int, help="APK versionCode")
+    parser.add_argument("--module-version", help="Independent module version")
     args = parser.parse_args()
 
     tag = args.tag.strip()
@@ -107,6 +110,9 @@ def main() -> None:
     notes = args.notes.read_text(encoding="utf-8").strip()
     manifest = {
         "tag_name": tag,
+        "module_version": args.module_version or tag.lstrip("v"),
+        "apk_version": args.app_version or tag.lstrip("v"),
+        "apk_version_code": args.app_code or 0,
         "name": args.name.strip() or f"NoAd {tag}",
         "body": notes,
         "html_url": f"https://github.com/{args.repo}/releases/tag/{quote(tag, safe='')}",

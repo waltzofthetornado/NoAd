@@ -38,7 +38,7 @@ case "$1" in
  uninstall) [ "$2 $3" = '--user 0' ] || exit 1; echo "$4" >> "$MOCK/removed"; case "$4" in com.noad.app) rm "$MOCK/app/base.apk";; com.noad.preview) rm "$MOCK/preview.apk";; *) exit 1;; esac;;
 esac
 PM
-printf '#!/bin/sh\necho versionCode=155\n' > "$t/mock/dumpsys"
+printf '#!/bin/sh\necho versionCode=$(cat "$MODPATH/app/versionCode")\n' > "$t/mock/dumpsys"
 printf '#!/bin/sh\necho 1\n' > "$t/mock/getprop"
 chmod +x "$t/mock/"*
 migrate(){ PATH="$t/mock:$PATH" sh "$MODPATH/scripts/install-apk.sh" "$MODPATH"; }

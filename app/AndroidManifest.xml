@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application
         android:name=".NoAdApplication"
         android:allowBackup="false"
@@ -20,6 +21,8 @@
         android:theme="@style/Theme.NoAd"
         android:usesCleartextTraffic="false">
 
+        <provider android:name=".UpdateProvider" android:authorities="com.noad.app.updates" android:exported="false" android:grantUriPermissions="true" />
+        <activity android:name=".UpdateCenter" android:exported="false" android:parentActivityName=".MainActivity" />
         <activity android:name=".DiagnosticsActivity" android:exported="false" android:parentActivityName=".MainActivity" android:screenOrientation="portrait" />
         <activity
             android:name=".MainActivity"

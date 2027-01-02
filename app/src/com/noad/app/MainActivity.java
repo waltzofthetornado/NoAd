@@ -365,6 +365,7 @@ public class MainActivity extends Activity {
         rlp.topMargin = Ui.dp(this, 18);
         retry.setLayoutParams(rlp);
         card.addView(retry);
+        card.addView(Ui.textButton(this, "独立更新设置应用", v -> openUpdates()));
         content.addView(card);
     }
 
@@ -436,6 +437,14 @@ public class MainActivity extends Activity {
         addMetric(metrics, "今日拦截", number(blocked), active);
         addMetric(metrics, "拦截率", rate, active);
         hero.addView(metrics);
+        String module = status.moduleVersion;
+        TextView versions = Ui.textButton(this, "模块 " + (module.isEmpty() ? "—" : module)
+                + "  ·  应用 " + UpdateCenter.appVersion(this)
+                + (UpdateCenter.hasUpdate(this, module) ? "   有更新 ›" : "   更新中心 ›"), v -> openUpdates());
+        versions.setTextColor(Ui.color(this, active ? R.color.hero_on : R.color.hero_off_on));
+        versions.setTextSize(13f);
+        versions.setPadding(0, Ui.dp(this, 6), 0, 0);
+        hero.addView(versions, new LinearLayout.LayoutParams(-1, -2));
         content.addView(hero);
     }
 
@@ -883,9 +892,9 @@ public class MainActivity extends Activity {
         String version = status.moduleVersion == null || status.moduleVersion.isEmpty() ? "" : " " + status.moduleVersion;
         addRow(card, Ui.row(this, R.drawable.ic_info, R.color.blue, "NoAd" + version,
                 "Magisk 模块 · Hosts / DNS 过滤（AdGuard 核心）· 域名 AI 解析 · 广告缓存清理", null, false, true, null), true);
-        addRow(card, Ui.row(this, R.drawable.ic_download, R.color.blue, "检查更新",
-                "从 GitHub Releases 下载更新包，随后手动刷入", null, true, canMaintain(),
-                v -> checkForUpdates()), false);
+        addRow(card, Ui.row(this, R.drawable.ic_download, R.color.blue, "更新中心",
+                "分别检查系统模块与设置应用", null, true, true,
+                v -> openUpdates()), false);
         content.addView(card);
     }
 
@@ -1072,78 +1081,8 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void checkForUpdates() {
-        if (!canMaintain()) return;
-        AppLog.i("update", "用户请求检查更新");
-        beginLongAction("正在检查更新…");
-        AppUpdater.checkLatest((release, error) -> {
-            if (isFinishing() || isDestroyed()) return;
-            endLongAction();
-            if (error != null || release == null) {
-                AppLog.w("update", "检查更新失败：" + (error == null ? "未知错误" : error));
-                MaterialDialog.showAlert(this, "检查更新失败",
-                        error == null ? "未知错误" : error, "好", null);
-                return;
-            }
-            String current = status.moduleVersion == null ? "" : status.moduleVersion;
-            if (!AppUpdater.isNewer(release.tagName, current)) {
-                AppLog.i("update", "已是最新版本：" + current + " / " + release.tagName);
-                MaterialDialog.showAlert(this, "已是最新版本",
-                        "当前版本：" + (current.isEmpty() ? "未知" : current)
-                                + (release.tagName.isEmpty() ? "" : "\n最新版本：" + release.tagName),
-                        "好", null);
-                return;
-            }
-            String notes = release.body == null ? "" : release.body.trim();
-            String latest = release.tagName == null ? "" : release.tagName.trim();
-            String installer = release.assetName == null ? "" : release.assetName.trim();
-            if (release.size > 0) {
-                installer = (installer.isEmpty() ? "" : installer + " ")
-                        + "（" + bytes(release.size) + "）";
-            }
-            MaterialDialog.showUpdate(this,
-                    current.trim().isEmpty() ? "未知" : current.trim(),
-                    latest.isEmpty() ? "未知" : latest,
-                    installer.isEmpty() ? "未知" : installer,
-                    notes,
-                    () -> downloadUpdate(release));
-        });
-    }
-
-    private void downloadUpdate(final AppUpdater.Release release) {
-        if (!canMaintain()) return;
-        AppLog.i("update", "开始下载更新包 " + release.tagName);
-        beginLongAction("正在下载更新包…");
-        AppUpdater.download(this, release, (file, error) -> {
-            if (isFinishing() || isDestroyed()) return;
-            endLongAction();
-            if (error != null || file == null) {
-                String message = error == null ? "未知错误" : error;
-                AppLog.w("update", "下载更新包失败：" + message);
-                MaterialDialog.showAlert(this, "下载更新包失败", message, "好", null);
-                return;
-            }
-            beginLongAction("正在保存到 Download/NoAd…");
-            AppUpdater.saveToDownload(release, file, (savedPath, saveError) -> {
-                if (isFinishing() || isDestroyed()) return;
-                endLongAction();
-                file.delete();
-                if (saveError != null) {
-                    AppLog.w("update", "保存更新包失败：" + saveError);
-                    String detail = saveError;
-                    if (release.htmlUrl != null && !release.htmlUrl.isEmpty()) {
-                        detail += "\n\n也可以从发布页手动下载：\n" + release.htmlUrl;
-                    }
-                    MaterialDialog.showAlert(this, "保存更新包失败", detail, "好", null);
-                    return;
-                }
-                AppLog.i("update", "更新包已下载到 " + savedPath);
-                MaterialDialog.showAlert(this, "更新包已下载",
-                        "已保存到：\n" + savedPath
-                                + "\n\n请在 Magisk / KernelSU 中手动刷入该 ZIP，然后重启设备。",
-                        "好", null);
-            });
-        });
+    private void openUpdates() {
+        startActivity(new Intent(this, UpdateCenter.class).putExtra("module", status == null ? "" : status.moduleVersion));
     }
 
     @Override
